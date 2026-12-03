@@ -1,0 +1,14 @@
+sequence,filename,title,description,status,privacy_review,source_or_rights
+1,01-github-repository-created.png,GitHub repository created,"Initial public repository screen before the first code push.",historical,review-required,user-provided project screenshot
+2,02-official-model-license-and-obj-download.png,Official model license and OBJ option,"Download dialog showing attribution requirements and the original OBJ option.",key-evidence,review-required,user-provided screenshot of third-party download page; retain for documentary reference
+3,03-raw-model-archive-downloaded.png,Raw model archive downloaded,"Outer model ZIP stored in the local 01_RAW model folder.",key-evidence,review-required,user-provided project screenshot
+4,04-outer-archive-extracted-source-and-textures.png,Outer archive extracted,"Extracted package contains source and textures directories.",key-evidence,review-required,user-provided project screenshot
+5,05-nested-model-archive-found.png,Nested model archive found,"The source folder contains the nested model.zip package.",key-evidence,review-required,user-provided project screenshot
+6,06-model-archive-preview-extension-hidden.png,Model archive preview,"Four source assets visible while Windows file extensions were hidden.",transitional,review-required,user-provided project screenshot
+7,07-nested-model-archive-extracted.png,Nested model archive extracted,"Original nested ZIP retained beside its extracted folder.",key-evidence,review-required,user-provided project screenshot
+8,08-source-model-files-with-extensions.png,Source model files identified,"Final source inventory: Chanquillo.obj; Chanquillo.mtl; Chanquillo.jpg; Chanquillo1.jpg.",key-evidence,review-required,user-provided project screenshot
+9,09-provenance-register-header-on-github.png,Provenance register initialized,"GitHub view of the provenance-register header before source rows were completed.",historical,review-required,user-provided project screenshot
+10,10-provenance-register-draft-in-vscode.png,Provenance register draft,"Initial incomplete source rows; retained to document the correction process.",transitional,review-required,user-provided project screenshot
+11,11-provenance-register-model-row-in-progress.png,Model provenance row in progress,"The model source row is being expanded while incomplete rows remain.",transitional,review-required,user-provided project screenshot
+12,12-provenance-register-published-on-github.png,Model provenance record published,"Final GitHub view showing the completed SRC-002 model record.",key-evidence,review-required,user-provided project screenshot
+13,13-local-gis-workspace-structure.png,Local GIS workspace structure,"SunTrace_Data contains 01_RAW; 02_WORKING; 03_PUBLISH; and 04_DOCUMENTATION.",key-evidence,review-required,user-provided project screenshot
