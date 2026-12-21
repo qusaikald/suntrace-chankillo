@@ -6,6 +6,7 @@ import "./App.css";
 const DEFAULT_SETTINGS = {
   date: "2026-06-21",
   event: "sunrise",
+  horizonMode: "terrain", // "terrain" (SDK elevation) | "manual"
   horizonAltDeg: 0,
   refraction: false,
   showStatic: true,

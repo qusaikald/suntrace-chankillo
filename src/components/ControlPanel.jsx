@@ -37,6 +37,7 @@ const peruTime = (d) =>
 function ControlPanel({ settings, onChange, analysis, status }) {
   const dateRef = useRef(null);
   const eventRef = useRef(null);
+  const horizonModeRef = useRef(null);
   const horizonRef = useRef(null);
   const refractionRef = useRef(null);
   const staticRef = useRef(null);
@@ -51,6 +52,7 @@ function ControlPanel({ settings, onChange, analysis, status }) {
     if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)) onChange({ date: v });
   });
   useCalciteEvent(eventRef, "calciteSegmentedControlChange", (e) => onChange({ event: e.target.value }));
+  useCalciteEvent(horizonModeRef, "calciteSegmentedControlChange", (e) => onChange({ horizonMode: e.target.value }));
   useCalciteEvent(horizonRef, "calciteInputNumberChange", (e) => {
     const v = Number(e.target.value);
     if (Number.isFinite(v) && v >= -2 && v <= 10) onChange({ horizonAltDeg: v });
@@ -60,6 +62,8 @@ function ControlPanel({ settings, onChange, analysis, status }) {
 
   const year = settings.date.slice(0, 4);
   const ok = analysis && analysis.ok;
+  const pending = analysis && analysis.pending;
+  const hz = ok ? analysis.horizon : null;
 
   return (
     <calcite-panel heading="Solar alignment" description="Western Observing Point (INFERRED)">
@@ -83,8 +87,15 @@ function ControlPanel({ settings, onChange, analysis, status }) {
           </calcite-segmented-control>
         </calcite-label>
         <calcite-label>
-          Horizon altitude (°) — ASSUMPTION (0 = flat horizon)
-          <calcite-input-number ref={horizonRef} value={String(settings.horizonAltDeg)} min="-2" max="10" step="0.1"></calcite-input-number>
+          Horizon
+          <calcite-segmented-control ref={horizonModeRef} width="full">
+            <calcite-segmented-control-item value="terrain" checked={settings.horizonMode === "terrain" ? true : undefined}>Terrain (elevation model)</calcite-segmented-control-item>
+            <calcite-segmented-control-item value="manual" checked={settings.horizonMode === "manual" ? true : undefined}>Manual</calcite-segmented-control-item>
+          </calcite-segmented-control>
+        </calcite-label>
+        <calcite-label>
+          Manual horizon altitude (°) — ASSUMPTION (0 = flat)
+          <calcite-input-number ref={horizonRef} value={String(settings.horizonAltDeg)} min="-2" max="10" step="0.1" disabled={settings.horizonMode === "terrain" ? true : undefined}></calcite-input-number>
         </calcite-label>
         <calcite-label layout="inline">
           <calcite-switch ref={refractionRef} checked={settings.refraction ? true : undefined}></calcite-switch>
@@ -98,7 +109,10 @@ function ControlPanel({ settings, onChange, analysis, status }) {
 
       <calcite-block heading="Result (SIMULATED · PRELIMINARY)" expanded>
         {status !== "ready" && <calcite-notice open kind={status === "error" ? "danger" : "brand"}><div slot="message">{status === "error" ? "Data failed to load — see console." : "Loading layers…"}</div></calcite-notice>}
-        {status === "ready" && analysis && !analysis.ok && (
+        {status === "ready" && pending && (
+          <calcite-notice open kind="brand"><div slot="message">Sampling terrain horizon…</div></calcite-notice>
+        )}
+        {status === "ready" && analysis && !analysis.pending && !analysis.ok && (
           <calcite-notice open kind="warning"><div slot="message">{analysis.message}</div></calcite-notice>
         )}
         {status === "ready" && ok && (
@@ -106,6 +120,18 @@ function ControlPanel({ settings, onChange, analysis, status }) {
             <div><strong>Sun azimuth:</strong> {fmt(analysis.event.azimuthDeg)}° (true north)</div>
             <div><strong>Time:</strong> {peruTime(analysis.event.timeUTC)} Peru time</div>
             <div><strong>Declination:</strong> {fmt(analysis.event.declinationDeg, 3)}°</div>
+            {hz && !hz.error && (
+              <>
+                <div><strong>Terrain horizon:</strong> {fmt(hz.horizonAltDeg)}° at {fmt(hz.distanceM / 1000, 1)} km (ground {fmt(hz.obstructionElevationM, 0)} m)</div>
+                <div><strong>Flat-horizon azimuth:</strong> {fmt(analysis.flatAzimuthDeg)}° → shift {fmt(analysis.event.azimuthDeg - analysis.flatAzimuthDeg)}°</div>
+                {!hz.converged && <div><em>Horizon solve did not fully converge (SIMULATED, treat as approximate).</em></div>}
+              </>
+            )}
+            {hz && hz.error && (
+              <calcite-notice open kind="warning" scale="s" style={{ margin: "8px 0" }}>
+                <div slot="message">Terrain horizon unavailable ({hz.error}). Using the manual horizon value instead.</div>
+              </calcite-notice>
+            )}
             {analysis.applicable ? (
               <>
                 <div><strong>Nearest tower:</strong> {analysis.comparison.nearest.id} (Δ {fmt(analysis.comparison.nearest.diffDeg)}°)</div>
@@ -118,7 +144,7 @@ function ControlPanel({ settings, onChange, analysis, status }) {
         )}
         <calcite-notice open kind="info" scale="s" style={{ marginTop: 12 }}>
           <div slot="message">
-            Modern sky model, inferred observer (±tens of m) and inferred tower footprints. Not archaeological proof.
+            Modern sky model and modern elevation model, inferred observer (±tens of m) and inferred tower footprints. Not archaeological proof.
           </div>
         </calcite-notice>
       </calcite-block>

@@ -13,8 +13,9 @@ export const SIGHTLINE_LENGTH_M = 600;
  * @param {{date:string, event:"sunrise"|"sunset", horizonAltDeg:number, refraction:boolean}} settings
  * @param {{lat:number, lon:number}} observer
  * @param {Array} bearings  output of towerBearings()
+ * @param {object|null} [horizon]  terrain-horizon info from solveTerrainHorizon(), or {error} (display only)
  */
-export function runAnalysis(settings, observer, bearings) {
+export function runAnalysis(settings, observer, bearings, horizon = null) {
   const ev = sunEvent(settings.date, observer.lat, observer.lon, {
     event: settings.event,
     horizonAltDeg: settings.horizonAltDeg,
@@ -23,6 +24,17 @@ export function runAnalysis(settings, observer, bearings) {
   });
   if (!ev) return { ok: false, message: "The Sun does not cross this horizon altitude on this date." };
 
+  // Flat-horizon reference so the panel can show how much the horizon moves the sunrise.
+  const flat =
+    horizon && !horizon.error
+      ? sunEvent(settings.date, observer.lat, observer.lon, {
+          event: settings.event,
+          horizonAltDeg: 0,
+          refraction: settings.refraction,
+          limb: settings.refraction ? "upper" : "center",
+        })
+      : null;
+
   const cmp = compareSunToTowers(ev.azimuthDeg, bearings);
   // From the western observer the towers lie to the east; a sunset line points away from them.
   const applicable = Math.abs(cmp.nearest.diffDeg) <= 60;
@@ -30,6 +42,8 @@ export function runAnalysis(settings, observer, bearings) {
     ok: true,
     event: ev,
     comparison: cmp,
+    horizon,
+    flatAzimuthDeg: flat ? flat.azimuthDeg : null,
     applicable,
     summary: applicable ? describePosition(cmp) : "Not applicable: the towers are not in this direction from this observer.",
   };
@@ -37,7 +51,7 @@ export function runAnalysis(settings, observer, bearings) {
 
 /**
  * Destination point (lon/lat) at distance d along an azimuth from a start point.
- * Spherical formula — used only to draw the display sightline (sub-metre error at 600 m).
+ * Spherical formula — used for display sightlines and horizon sampling (sub-metre error at 600 m).
  */
 export function destination(lat, lon, azimuthDeg, distanceM) {
   const R = 6371008.8;

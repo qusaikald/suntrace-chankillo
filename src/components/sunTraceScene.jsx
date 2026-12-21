@@ -3,14 +3,34 @@ import "@arcgis/map-components/components/arcgis-scene";
 import "@arcgis/map-components/components/arcgis-zoom";
 import GeoJSONLayer from "@arcgis/core/layers/GeoJSONLayer.js";
 import GraphicsLayer from "@arcgis/core/layers/GraphicsLayer.js";
+import ElevationLayer from "@arcgis/core/layers/ElevationLayer.js";
 import Graphic from "@arcgis/core/Graphic.js";
 import Polyline from "@arcgis/core/geometry/Polyline.js";
 import { ensureAlignmentEngine, towerBearings } from "../lib/alignment.js";
 import { runAnalysis, sightlineEnd } from "../lib/analysis.js";
+import { solveTerrainHorizon } from "../lib/horizon.js";
 import { runSolarSelfCheck } from "../lib/selfCheck.js";
 
 const DATA = import.meta.env.BASE_URL + "data/";
 const EVENT_COLORS = { sunrise: [255, 215, 0], sunset: [255, 99, 71] };
+const WORLD_ELEVATION_URL = "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer";
+
+/** Prefer the exact elevation layer the scene is draped on; fall back to the public World Elevation service. */
+async function getElevationService(map) {
+  try {
+    await map.ground.load();
+    const layer = map.ground.layers.find((l) => l.type === "elevation");
+    if (layer) {
+      await layer.load();
+      return layer;
+    }
+  } catch (err) {
+    console.warn("SunTrace: could not reuse scene ground layer, using World Elevation service.", err);
+  }
+  const fallback = new ElevationLayer({ url: WORLD_ELEVATION_URL });
+  await fallback.load();
+  return fallback;
+}
 
 function makeLayers() {
   const towers = new GeoJSONLayer({
@@ -77,7 +97,7 @@ async function queryAll(layer) {
 
 function SunTraceScene({ settings, onAnalysis, onStatus }) {
   const sceneRef = useRef(null);
-  const sceneData = useRef(null); // { view, layers, observerPoint, bearings, towersView, highlight }
+  const sceneData = useRef(null); // { view, layers, observerPoint, bearings, towersView, elevation, highlight }
   const [ready, setReady] = useState(false);
 
   // 1) Build the scene once: layers, camera, observer + tower bearings (SDK operators).
@@ -100,6 +120,12 @@ function SunTraceScene({ settings, onAnalysis, onStatus }) {
           objectId: towerFeatures.find((f) => f.attributes === b.attributes)?.getObjectId?.() ?? b.attributes[built.towers.objectIdField] ?? i,
         }));
         const towersView = await view.whenLayerView(built.towers);
+        let elevation = null;
+        try {
+          elevation = await getElevationService(el.map);
+        } catch (err) {
+          console.error("SunTrace elevation service unavailable:", err);
+        }
         sceneData.current = {
           view,
           ...built,
@@ -107,6 +133,7 @@ function SunTraceScene({ settings, onAnalysis, onStatus }) {
           observer: { lat: observerPoint.latitude ?? observerPoint.y, lon: observerPoint.longitude ?? observerPoint.x },
           bearings,
           towersView,
+          elevation,
           highlight: null,
         };
         await view.goTo({ target: built.towers.fullExtent.clone().expand(3), tilt: 65 });
@@ -125,29 +152,53 @@ function SunTraceScene({ settings, onAnalysis, onStatus }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 2) Recompute and redraw whenever the settings change.
+  // 2) Recompute and redraw whenever the settings change (terrain horizon is async).
   useEffect(() => {
     const d = sceneData.current;
-    if (!ready || !d) return;
+    if (!ready || !d) return undefined;
+    let cancelled = false;
 
     d.sightlines.visible = settings.showStatic;
-    const result = runAnalysis(settings, d.observer, d.bearings);
-    onAnalysis?.(result);
 
-    d.live.removeAll();
-    d.highlight?.remove();
-    d.highlight = null;
-    if (!result.ok) return;
+    const run = async () => {
+      let effective = settings;
+      let horizon = null;
+      if (settings.horizonMode === "terrain") {
+        onAnalysis?.({ pending: true });
+        try {
+          if (!d.elevation) throw new Error("elevation service unavailable");
+          horizon = await solveTerrainHorizon(d.elevation, d.observer, settings);
+          effective = { ...settings, horizonAltDeg: horizon.horizonAltDeg };
+        } catch (err) {
+          console.error("SunTrace terrain horizon failed:", err);
+          horizon = { error: err.message || String(err) };
+        }
+        if (cancelled) return;
+      }
 
-    const end = sightlineEnd(d.observerPoint, result.event.azimuthDeg);
-    d.live.add(
-      new Graphic({
-        geometry: new Polyline({ paths: [[[d.observer.lon, d.observer.lat], [end.lon, end.lat]]], spatialReference: { wkid: 4326 } }),
-        symbol: { type: "simple-line", color: EVENT_COLORS[settings.event], width: 4, style: "short-dash" },
-        attributes: { azimuth: result.event.azimuthDeg },
-      })
-    );
-    if (result.applicable) d.highlight = d.towersView.highlight(result.comparison.nearest.objectId);
+      const result = runAnalysis(effective, d.observer, d.bearings, horizon);
+      onAnalysis?.(result);
+
+      d.live.removeAll();
+      d.highlight?.remove();
+      d.highlight = null;
+      if (!result.ok) return;
+
+      const end = sightlineEnd(d.observerPoint, result.event.azimuthDeg);
+      d.live.add(
+        new Graphic({
+          geometry: new Polyline({ paths: [[[d.observer.lon, d.observer.lat], [end.lon, end.lat]]], spatialReference: { wkid: 4326 } }),
+          symbol: { type: "simple-line", color: EVENT_COLORS[settings.event], width: 4, style: "short-dash" },
+          attributes: { azimuth: result.event.azimuthDeg },
+        })
+      );
+      if (result.applicable) d.highlight = d.towersView.highlight(result.comparison.nearest.objectId);
+    };
+
+    run();
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, settings]);
 
@@ -159,7 +210,7 @@ function SunTraceScene({ settings, onAnalysis, onStatus }) {
       <div style={{ position: "absolute", bottom: 16, left: 16, maxWidth: 360, padding: 12, background: "rgba(0,0,0,0.75)", color: "white", fontSize: 13, borderRadius: 6 }}>
         <strong>PRELIMINARY</strong><br />
         Towers: imagery-derived (INFERRED). Observer: digitized from Ghezzi &amp; Ruggles 2007 Fig. 2, plan georeferenced with 3 ridge control points (INFERRED, ±tens of m).
-        Dashed line: selected date, modern calculation (SIMULATED). Not archaeological proof.
+        Dashed line: selected date, modern calculation and modern terrain (SIMULATED). Not archaeological proof.
       </div>
     </div>
   );
