@@ -56,7 +56,20 @@ Repo: https://github.com/qusaikald/suntrace-chankillo (branch main)
 - Not yet recorded: June solstice with terrain horizon, and any sunset results.
 - **Observation:** all three terrain-horizon results report the obstruction at 0.2 km. **HYPOTHESIS, untested:** the elevation model is picking up the local ridge near the towers rather than a distant horizon.
 - "Touched" means alignment cannot be ruled out at that observer error. It is not evidence of alignment. Alignment is NOT validated.
+**Horizon test, Dec solstice (browser, sunrise, ±20 m, SIMULATED / PRELIMINARY)**
 
+| Item | Terrain, all distances | Terrain, ignoring first 500 m |
+|---|---|---|
+| Sun azimuth | 112.71° | 113.36° |
+| Terrain horizon | 6.81° at 0.2 km | 2.46° at 7.6 km |
+| Flat-horizon azimuth | not recorded | 113.79° |
+| Nearest tower | 12 (Δ −0.15°) | 12 (Δ −0.80°) |
+| Towers touched by ±20 m corridor | 11, 12, 13 | 11, 12, 13 |
+
+- Observer ground 178.2 m. Profile at 113.36°: 100 m 178.0 m, 200 m 203.6 m (+25.4 m), 300 m 198.1 m (+19.9 m).
+- Closest tower (12) is 236 m from the observer. The near-ridge effect on the azimuth is 0.65°.
+- **HYPOTHESIS (supported, not confirmed):** the 0.2 km obstruction is the ridge under the towers. 100 m sampling cannot locate the crest.
+- Returned DEM resolution: UNCERTAIN (not exposed by queryElevation). Mar and Sep not yet tested.
 ### 4. Known issues and open items
 
 1. **Observer accuracy (Item 1, biggest effect on the science).** The observer is digitized from a published plan georeferenced with only 3 ridge control points (±tens of m, unverified). Find a published coordinate or better control, source every number, and mark anything unsourced UNCERTAIN. This needs the ArcGIS Pro work: update the point, re-run the alignment script, re-export the GeoJSON files, replace public/data/.
