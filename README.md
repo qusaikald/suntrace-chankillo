@@ -4,7 +4,7 @@ SunTrace is an interactive 3D web GIS application exploring how the archaeologic
 
 The project combines GIS, 3D visualization, archaeology, astronomy, spatial analysis, and modern web development using the ArcGIS ecosystem.
 
-> SunTrace is being developed as both a learning project and an ArcGIS product-mastery portfolio project.
+SunTrace is being developed as both a learning project and an ArcGIS product-mastery portfolio project.
 
 ## Project Goal
 
@@ -12,24 +12,9 @@ The central question behind SunTrace is:
 
 > How could architecture, observation points, the horizon, and the movement of the Sun have been used to understand the solar year at Chankillo?
 
-The application will eventually allow users to:
-
-- Explore Chankillo in 3D.
-- Visit documented observation locations.
-- Select dates.
-- Select sunrise or sunset.
-- Calculate the Sun's azimuth and elevation.
-- Visualize solar direction.
-- Draw sightlines from observation points.
-- Compare solar direction with towers and gaps.
-- Explore archaeological evidence.
-- Compare current remains with reconstructed geometry.
-- Understand uncertainty and reconstruction assumptions.
-- Participate in an interactive Calendar Challenge.
-
 ## Core Project Principle
 
-SunTrace must clearly distinguish between:
+SunTrace clearly distinguishes between:
 
 - Documented archaeological evidence
 - Archaeological interpretation
@@ -39,249 +24,137 @@ SunTrace must clearly distinguish between:
 - Modern astronomical calculations
 - Modern visualization
 
-A modern solar simulation should not be presented as archaeological proof.
+**A modern solar simulation is not archaeological proof.** Every layer and result carries an evidence label: DOCUMENTED, INFERRED, RECONSTRUCTED, HYPOTHESIS, SIMULATED or UNCERTAIN.
+
+## What works today (Milestone 05 — PRELIMINARY)
+
+An interactive solar-alignment tool computed entirely in the browser:
+
+- Pick any date (with solstice and equinox presets) and choose sunrise or sunset.
+- The Sun's azimuth (true north) and event time are calculated for the Western Observing Point.
+- A live sightline is drawn in the 3D scene and the nearest tower is highlighted.
+- The horizon can be a **terrain horizon** sampled from the ArcGIS World Elevation service along the Sun's direction, or a manual value. Azimuth and horizon are solved together.
+- An **observer-uncertainty corridor** (user-set ±m, default 20 m, labelled as an assumption) shows which tower footprints the Sun line could touch if the observer position is off by that much, and how far the observer would have to move for the closest tower to line up.
+- The static ArcGIS Pro solstice lines can be toggled on and off.
+
+### Preliminary result (21 June, sunrise)
+
+| Item | Value | Evidence |
+|---|---|---|
+| Flat-horizon sunrise azimuth | 66.21° | SIMULATED |
+| Terrain horizon along that direction | 6.06° at 6.4 km (modern elevation model) | SIMULATED |
+| Terrain-corrected sunrise azimuth | 64.94° | SIMULATED |
+| Bearing to Tower 1 from the observer | 70.07° (matches ArcGIS Pro) | INFERRED |
+| Offset to Tower 1 | 5.13° (about 3.9° with a flat horizon) | SIMULATED / PRELIMINARY |
+| Observer shift for Tower 1 to line up | about 21 m sideways | ASSUMPTION-based |
+
+The observer point and tower footprints are inferred, so these numbers are **not validated** and are not evidence that the towers were aligned to the solstice sunrise.
 
 ## Technology Stack
 
-### GIS
+**GIS:** ArcGIS Pro, ArcGIS Online, WebScenes, SceneLayers, FeatureLayers
 
-- ArcGIS Pro
-- ArcGIS Online
-- WebScenes
-- SceneLayers
-- FeatureLayers
+**Web:** JavaScript ES6+, React, Node.js, npm, Vite, ArcGIS Maps SDK for JavaScript (`@arcgis/core` 5.2), ArcGIS Map Components, Calcite Design System, CSS
 
-### Web Development
-
-- JavaScript ES6+
-- React
-- Node.js
-- npm
-- Vite
-- ArcGIS Maps SDK for JavaScript
-- ArcGIS Map/Scene Components
-- Calcite Design System
-- CSS
-
-### Development
-
-- Visual Studio Code
-- Git
-- GitHub
+**Development:** Visual Studio Code, Git, GitHub
 
 No custom backend is required for V1.
 
-## Current Architecture
+### Where each tool is used
+
+| Task | Tool |
+|---|---|
+| 3D scene, layers, popups, highlight | ArcGIS Maps SDK for JavaScript and Map Components |
+| Tower centroids, geodesic azimuth and distance | SDK `centroidOperator`, `geodeticUtilsOperator` |
+| Terrain horizon | SDK `ElevationLayer.queryElevation` |
+| Uncertainty corridor and tower test | SDK `geodesicBufferOperator`, `intersectsOperator` |
+| Live sightline and corridor drawing | SDK `GraphicsLayer`, `Graphic` |
+| Control panel | Calcite Design System |
+| Sunrise and sunset azimuth | Plain JavaScript (NOAA algorithm, no SDK equivalent) |
+
+## Architecture
 
 ```text
-Authoritative Sources
+ArcGIS Pro (analysis, GeoJSON export)
         |
         v
-    ArcGIS Pro
+public/data/*.geojson
         |
         v
-   ArcGIS Online
-        |
-        v
-  React Application
-        |
-        +-- ArcGIS 3D Scene
-        +-- Solar Engine
-        +-- Alignment Engine
-        +-- Evidence System
-        +-- Uncertainty Model
-        +-- Calendar Challenge
+React*application
+   +-- ArcGIS 3D scene*       (sunTraceScene.jsx)
+   +-- *ontrol panel          (ControlPane*.jsx)
+   +-- Solar engine         * (lib/solar.js)
+   +-- Alignment e*gine       (lib/alignment.js)
+   +*- Terrain horizon        (lib/hori*on.js)
+   +-- Uncertainty model   *  (lib/uncertainty.js)
 ```
 
-## Project Structure
+## Pro*ect Structure
 
 ```text
-suntrace-chankillo/
-|
-+-- docs/                  Milestone records and GIS templates
-|   +-- milestones/
-|
-+-- media/                 Screenshots and visual project history
-|
-+-- research/              Research notes and data provenance
-|   +-- provenance/
-|       +-- provenance-register.csv
-|
-+-- public/
-|
-+-- src/
-|   +-- components/
-|   |   +-- sunTraceScene.jsx
-|   |
-|   +-- App.jsx
-|   +-- App.css
-|   +-- index.css
-|   +-- main.jsx
-|
-+-- package.json
-+-- vite.config.js
-+-- eslint.config.js
-+-- README.md
+suntrace-ch*nkillo/
+├── public/data/          * GeoJSON exported from ArcGIS Pro *towers, observer, sightlines, refe*ence)
+├── src/
+│   ├── components/*│   │   ├── sunTraceScene.jsx   3D*scene, live sightline, corridor, h*ghlight
+│   │   └── ControlPanel.j*x    Calcite panel and results
+│  *├── lib/
+│   │   ├── solar.js     *      sunrise/sunset azimuth (plai* JS)
+│   │   ├── alignment.js     *  geodesic bearings, tower compari*on (SDK)
+│   │   ├── analysis.js  *      glue and sightline geometry
+*   │   ├── horizon.js          ter*ain horizon from elevation samples*(SDK)
+│   │   ├── uncertainty.js  *   observer-error corridor (SDK)
+│*  │   └── selfCheck.js        dev-*nly sanity check (console)
+│   ├──*App.jsx
+│   ├── App.css
+│   ├── in*ex.css
+│   └── main.jsx
+├── docs/ *                 milestone handoff*
+├── package.json
+├── vite.config.*s
+├── eslint.config.js
+└── README.*d
 ```
 
-The project structure will expand as solar analysis, alignment analysis, evidence management, and additional UI components are introduced.
-
-Raw models, textures, GIS source data, ArcGIS Pro projects, geodatabases, caches, and working outputs are kept in a separate local `SunTrace_Data` workspace and are not stored in this repository.
-
-## Current Development Status
-
-### Milestone 01 — Foundation and Data Acquisition ✅
-
-**Development foundation**
-
-- [x] Node.js development environment
-- [x] npm
-- [x] React application
-- [x] Vite development environment
-- [x] Git repository and public GitHub repository
-- [x] ArcGIS Maps SDK for JavaScript installed
-- [x] ArcGIS Map Components installed
-- [x] Calcite Components installed
-- [x] Basic ArcGIS 3D scene
-- [x] Satellite basemap
-- [x] World elevation
-- [x] Production build validation
-
-**Research and data acquisition**
-
-- [x] Research and data provenance framework
-- [x] Initial Chankillo source research
-- [x] Official Chankillo 3D model acquired (Peru Ministry of Culture, CC BY 4.0)
-- [x] Original OBJ model inspected
-- [x] Confirmed the OBJ uses local Cartesian coordinates with no defined CRS or vertical datum
-
-### Milestone 02 — ArcGIS Pro and Spatial Foundation (next)
-
-- [ ] ArcGIS Pro project and file geodatabase
-- [ ] Working coordinate system selected
-- [ ] Model scale and orientation inspected
-- [ ] Model georeferencing strategy
-- [ ] Observation point, tower, and gap geometry
-- [ ] ArcGIS Online development WebScene
-
-## Critical Proof of Concept
-
-The first major SunTrace technical milestone is:
+## Run locally
 
 ```text
-Western Observation Point
-        +
-June Solstice
-        +
-Sunrise
-        +
-Validated Solar Azimuth
-        +
-Tower / Gap Geometry
-        +
-3D Sightline
-        =
-SunTrace Proof of Concept
+npm*install
+npm run dev
 ```
 
-The complete interface will not be developed until this spatial and astronomical relationship has been validated.
+Open http*//localhost:5173/. In development *ode a sanity check prints to the b*owser console: the 21 June and 21 *ecember sunrise azimuths for the o*server must come out near 66.2° an* 113.8° with a flat horizon. This *s a sanity check, not validation.
+*## Evidence Model
 
-## Planned Analysis Workflow
+Features are cl*ssified as DOCUMENTED, INFERRED, RECONSTRUCTED, HYPOTHESIS, SIMULATED or UNCERTAIN, and the interface states the label next to each result.
 
-```text
-Observation Point
-      |
-      v
-Selected Date
-      |
-      v
-Sunrise / Sunset
-      |
-      v
-Solar Position Calculation
-      |
-      +-- Azimuth
-      +-- Elevation
-      |
-      v
-3D Sightline
-      |
-      v
-Tower / Gap Azimuth
-      |
-      v
-Angular Difference
-      |
-      v
-Evidence + Uncertainty
-```
+## Known limitations
 
-## Evidence Model
-
-Important features will eventually be classified as:
-
-- DOCUMENTED
-- INFERRED
-- RECONSTRUCTED
-- HYPOTHESIS
-- SIMULATED
-- UNCERTAIN
-
-The application will visually and textually distinguish these categories.
-
-## V1 Target
-
-SunTrace V1 should allow a public user to:
-
-1. Explore Chankillo in 3D.
-2. Select an observation point.
-3. Select a date.
-4. Select sunrise or sunset.
-5. Calculate the Sun's position.
-6. Visualize the solar direction.
-7. Compare the direction with towers and gaps.
-8. Inspect archaeological evidence.
-9. Understand reconstruction assumptions.
-10. Understand uncertainty.
-11. Explore the solar-calendar concept interactively.
-
-## Development Philosophy
-
-SunTrace is being built incrementally.
-
-Each development milestone must:
-
-1. Introduce a specific GIS or development concept.
-2. Produce a testable result.
-3. Be validated before the next major feature is introduced.
-4. Be documented so the repository also functions as a learning resource.
-
-Accuracy takes priority over visual polish.
-
-## Project History
-
-SunTrace is documented as a sequence of validated milestones:
-
-- [Milestone 01 — Foundation and data acquisition](docs/milestones/01-foundation-and-data-acquisition.md)
-- [Milestone 02 — ArcGIS Pro handoff](docs/milestones/02-arcgis-pro-handoff.md)
-- [Project media](media/)
-
-## Attribution
-
-The Chankillo 3D model is published by the Peru Ministry of Culture (Dirección de Catastro y Saneamiento Físico Legal, 2015) under the Creative Commons Attribution 4.0 (CC BY 4.0) license. Full source details are recorded in `research/provenance/provenance-register.csv`.
+- The observer point was digitized from a published plan (Ghezzi & Ruggles 2007, Fig. 2) georeferenced with 3 control points on the tower ridge; its position is uncertain by tens of metres.
+- Tower footprints were traced from satellite imagery, not surveyed.
+- The Sun model is modern. The horizon uses a modern elevation model along a single direction, not a surveyed horizon.
+- The uncertainty corridor holds the horizon fixed and uses a user-set error value.
+- Alignment is **not validated**.
 
 ## Disclaimer
 
-SunTrace is an educational and technical visualization project.
-
-Modern astronomical calculations, reconstructed geometry, and interactive visualizations should not be interpreted as direct archaeological proof.
-
-Historical claims, reconstruction decisions, spatial data, and astronomical assumptions will be documented with their sources and confidence levels as the project develops.
+SunTrace is an educational and technical visualization project. Modern astronomical calculations, reconstructed geometry, and interactive visualizations should not be interpreted as direct archaeological proof. Historical claims, reconstruction decisions, spatial data, and astronomical assumptions are documented with their sources and confidence levels as the project develops.
 
 ## Project Status
 
-**In active development**
+In active development.
 
-Current phase:
+Current phase: **Milestone 05 complete (interactive solar-alignment tool, preliminary).**
 
-**Milestone 02 — ArcGIS Pro and Spatial Foundation**
+## Project history
+
+SunTrace is documented as a sequence of milestones:
+
+- Milestone 1 — Foundation and data acquisition
+- Milestone 2 — ArcGIS Pro handoff
+- Milestone 3 — ArcGIS Pro spatial foundation (towers, observer, sightlines, alignment table)
+- Milestone 4 — Web proof of concept (static GeoJSON layers)
+- Milestone 5 — Interactive solar-alignment tool (solar engine, panel, terrain horizon, uncertainty)
+- Project media catalog
+
+The repository stores lightweight documentation and publication-ready media. Raw models, textures, GIS source data, geodatabases, caches, and working outputs remain in the separate local `SunTrace_Data` workspace.
