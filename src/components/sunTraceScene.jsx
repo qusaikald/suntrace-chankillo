@@ -11,6 +11,7 @@ import { runAnalysis, sightlineEnd } from "../lib/analysis.js";
 import { solveTerrainHorizon } from "../lib/horizon.js";
 import { ensureUncertaintyEngine, computeUncertainty } from "../lib/uncertainty.js";
 import { runSolarSelfCheck } from "../lib/selfCheck.js";
+import { loadEvidenceSummary } from "../lib/evidence.js";
 
 const DATA = import.meta.env.BASE_URL + "data/";
 const EVENT_COLORS = { sunrise: [255, 215, 0], sunset: [255, 99, 71] };
@@ -56,7 +57,7 @@ function makeLayers() {
         { value: "December solstice sunrise", symbol: { type: "simple-line", color: "dodgerblue", width: 3 } },
       ],
     },
-    popupTemplate: { title: "{Event}", content: "Azimuth: {Azimuth_deg}°<br>Evidence: {Evidence_Type}<br>{Notes}" },
+    popupTemplate: { title: "{Event}", content: "Azimuth: {Azimuth_deg}&deg;<br>Evidence: {Evidence_Type}<br>{Notes}" },
   });
 
   const observer = new GeoJSONLayer({
@@ -74,7 +75,7 @@ function makeLayers() {
     title: "UNESCO site reference (DOCUMENTED)",
     elevationInfo: { mode: "on-the-ground" },
     renderer: { type: "simple", symbol: { type: "simple-marker", color: "yellow", size: 8 } },
-    popupTemplate: { title: "{Site_Name}", content: "Source: {Source}<br>{Notes}" },
+    popupTemplate: { title: "{Site_Name}", content: "Evidence: DOCUMENTED<br>Source: {Source}<br>{Notes}" },
   });
 
   const uncertaintyLayer = new GraphicsLayer({
@@ -90,6 +91,7 @@ function makeLayers() {
   });
 
   return {
+    reference,
     towers,
     sightlines,
     observer,
@@ -109,7 +111,7 @@ async function queryAll(layer) {
   return features;
 }
 
-function SunTraceScene({ settings, onAnalysis, onStatus }) {
+function SunTraceScene({ settings, onAnalysis, onStatus, onEvidence }) {
   const sceneRef = useRef(null);
   const sceneData = useRef(null); // { view, layers, observerPoint, bearings, towersView, elevation, uncertaintyReady, highlight }
   const [ready, setReady] = useState(false);
@@ -122,13 +124,24 @@ function SunTraceScene({ settings, onAnalysis, onStatus }) {
     const init = async () => {
       const view = el.view;
       if (!view || !el.map || el.map.findLayerById("towers")) return;
+
       const built = makeLayers();
       el.map.addMany(built.layers);
+
+      // Evidence panel data: read Evidence_Type / Accuracy_Status / Source from the GeoJSON attributes.
+      loadEvidenceSummary({
+        reference: built.reference,
+        towers: built.towers,
+        observer: built.observer,
+        sightlines: built.sightlines,
+      }).then((summary) => onEvidence?.(summary));
+
       try {
         await Promise.all([built.towers.load(), built.observer.load(), ensureAlignmentEngine()]);
         const [obsFeatures, towerFeatures] = await Promise.all([queryAll(built.observer), queryAll(built.towers)]);
         const observerPoint = obsFeatures.find((g) => g.geometry?.type === "point")?.geometry;
         if (!observerPoint) throw new Error("No observer point found.");
+
         const bearings = towerBearings(observerPoint, towerFeatures).map((b, i) => {
           const feature = towerFeatures.find((f) => f.attributes === b.attributes);
           return {
@@ -137,6 +150,7 @@ function SunTraceScene({ settings, onAnalysis, onStatus }) {
             objectId: feature?.getObjectId?.() ?? b.attributes[built.towers.objectIdField] ?? i,
           };
         });
+
         const towersView = await view.whenLayerView(built.towers);
 
         let elevation = null;
@@ -165,6 +179,7 @@ function SunTraceScene({ settings, onAnalysis, onStatus }) {
           uncertaintyReady,
           highlight: null,
         };
+
         await view.goTo({ target: built.towers.fullExtent.clone().expand(3), tilt: 65 });
         setReady(true);
         onStatus?.("ready");
@@ -192,6 +207,7 @@ function SunTraceScene({ settings, onAnalysis, onStatus }) {
     const run = async () => {
       let effective = settings;
       let horizon = null;
+
       if (settings.horizonMode === "terrain") {
         onAnalysis?.({ pending: true });
         try {
@@ -221,6 +237,7 @@ function SunTraceScene({ settings, onAnalysis, onStatus }) {
           uncertainty = { error: err.message || String(err) };
         }
       }
+
       onAnalysis?.({ ...result, uncertainty });
 
       d.live.removeAll();
@@ -239,6 +256,10 @@ function SunTraceScene({ settings, onAnalysis, onStatus }) {
               outline: { color: [255, 215, 0, 0.9], width: 1, style: "dash" },
             },
             attributes: { uncertaintyM: uncertainty.uncertaintyM },
+            popupTemplate: {
+              title: "Observer-uncertainty corridor",
+              content: "Evidence: ASSUMPTION<br>Half-width: {uncertaintyM} m (user-set observer error, not a measurement).",
+            },
           })
         );
       }
@@ -249,6 +270,13 @@ function SunTraceScene({ settings, onAnalysis, onStatus }) {
           geometry: new Polyline({ paths: [[[d.observer.lon, d.observer.lat], [end.lon, end.lat]]], spatialReference: { wkid: 4326 } }),
           symbol: { type: "simple-line", color: EVENT_COLORS[settings.event], width: 4, style: "short-dash" },
           attributes: { azimuth: result.event.azimuthDeg },
+          popupTemplate: {
+            title: "Selected-date sightline",
+            content:
+              "Evidence: SIMULATED<br>Azimuth: " +
+              result.event.azimuthDeg.toFixed(2) +
+              "&deg; (modern sky model; horizon from a modern elevation model). Not archaeological proof.",
+          },
         })
       );
 
@@ -273,7 +301,7 @@ function SunTraceScene({ settings, onAnalysis, onStatus }) {
       </arcgis-scene>
       <div style={{ position: "absolute", bottom: 16, left: 16, maxWidth: 360, padding: 12, background: "rgba(0,0,0,0.75)", color: "white", fontSize: 13, borderRadius: 6 }}>
         <strong>PRELIMINARY</strong><br />
-        Towers: imagery-derived (INFERRED). Observer: digitized from Ghezzi &amp; Ruggles 2007 Fig. 2, plan georeferenced with 3 ridge control points (INFERRED, ±tens of m).
+        Towers: imagery-derived (INFERRED). Observer: digitized from Ghezzi &amp; Ruggles 2007 Fig. 2, plan georeferenced with 3 ridge control points (INFERRED, &plusmn;tens of m).
         Dashed line: selected date, modern calculation and modern terrain (SIMULATED). Shaded corridor: assumed observer error (ASSUMPTION). Not archaeological proof.
       </div>
     </div>

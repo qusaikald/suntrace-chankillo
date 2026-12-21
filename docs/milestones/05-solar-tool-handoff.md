@@ -44,25 +44,29 @@ Repo: https://github.com/qusaikald/suntrace-chankillo (branch main)
 
 Commits: Batch 1 `293cca3`, Batch 2 `6676684`, Batch 3 `3a4b850`, Batch 4 and docs (see git log).
 
-### 3. Verified results (browser, 21 June 2026, sunrise, terrain horizon, observer ±20 m)
+#### 3. Verified results (browser, sunrise, terrain horizon, observer ±20 m)
 
-| Item | Value | Evidence |
-|---|---|---|
-| Sun azimuth | 64.94° | SIMULATED |
-| Time | 06:58 Peru time | SIMULATED |
-| Declination | 23.438° | SIMULATED |
-| Terrain horizon | 6.06° at 6.4 km (ground 863 m) | SIMULATED (modern DEM) |
-| Flat-horizon azimuth | 66.21° (shift −1.27°) | SIMULATED |
-| Nearest tower | Tower 1, outside span, 5.13° north of it | SIMULATED / PRELIMINARY |
-| Observer ±20 m | ≈ ±4.9° at the closest tower (232 m away) | ASSUMPTION |
-| Towers touched by corridor | Tower 1 | ASSUMPTION-based |
-| Observer shift for Tower 1 to line up | ≈ 21 m sideways | ASSUMPTION-based |
+All values are read from the app's Result block. Evidence: SIMULATED / PRELIMINARY (modern sky model, modern elevation model, inferred observer and towers). Dates are the app presets (21 Jun, 21 Dec, 20 Mar, 22 Sep).
+
+| Item | Jun solstice | Dec solstice | Mar equinox | Sep equinox |
+|---|---|---|---|---|
+| Sun azimuth | 64.94° | 112.71° | 89.08° | 88.82° |
+| Time (Peru) | 06:58 | 06:24 | 06:43 | 06:29 |
+| Declination | 23.438° | −23.437° | −0.048° | 0.206° |
+| Terrain horizon | 6.06° at 6.4 km (ground 863 m) | 6.81° at 0.2 km (ground 204 m) | 5.75° at 0.2 km (ground 200 m) | 5.73° at 0.2 km (ground 200 m) |
+| Flat-horizon azimuth | 66.21° (shift −1.27°) | 113.79° (shift −1.08°) | 90.05° (shift −0.98°) | 89.79° (shift −0.96°) |
+| Nearest tower | Tower 1, outside span, 5.13° north of it | Tower 12 (Δ −0.15°) | Tower 6 (Δ 0.78°) | Tower 6 (Δ 1.04°) |
+| Position | outside the span, north of Tower 1 | between 12 and 13 (0.15° past 12, 4.74° short of 13) | between 5 and 6 (3.22° past 5, 0.78° short of 6) | between 5 and 6 (2.97° past 5, 1.04° short of 6) |
+| Observer ±20 m (ASSUMPTION) | ≈ ±4.9° at 232 m | ≈ ±4.9° at 236 m | ≈ ±5.1° at 225 m | ≈ ±5.1° at 225 m |
+| Towers touched by corridor | 1 | 11, 12, 13 | 5, 6, 7 | 5, 6, 7 |
+| Observer shift for nearest tower | ≈ 21 m sideways | ≈ 1 m sideways | ≈ 3 m sideways | ≈ 4 m sideways |
 
 - Bearing to Tower 1 in the web app is 70.07° (64.94° + 5.13°), matching ArcGIS Pro.
-- The terrain horizon moves the June sunrise further from the towers (about 3.9° off with a flat horizon, 5.13° with terrain).
-- December solstice, equinox and sunset values have not been recorded yet; read them from the app, do not assume them.
+- June: the terrain horizon moves the sunrise further from the towers (about 3.9° off with a flat horizon, 5.13° with terrain).
+- Sunset values are still not recorded; the sunset case reports "not applicable" because the towers lie east of the observer.
+- **Observation (not a conclusion):** the Dec, Mar and Sep results all report the terrain horizon at 0.2 km, while June reports 6.4 km. **HYPOTHESIS, untested:** the elevation model is picking up the local ridge near the towers, not a distant horizon. Test: compare against Horizon = Manual at 0° and against the horizon profile for these azimuths.
+- The ±20 m corridor (about ±5°) is wider than the gaps between the nearest-tower differences above, so "touched" does not separate one tower from its neighbours. It is not evidence of alignment.
 - **Interpretation:** the pipeline works end to end. Alignment is NOT validated. "Corridor touches a tower" means alignment cannot be ruled out at that observer error; it is not evidence of alignment.
-
 ### 4. Known limitations
 - Observer point is digitized from Ghezzi & Ruggles 2007 Fig. 2 (3 ridge control points); off-ridge accuracy unverified (estimated tens of metres).
 - Tower footprints are imagery-derived, not surveyed. Tower IDs in the data are plain numbers ("1"…"13").

@@ -19,6 +19,7 @@ function App() {
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [analysis, setAnalysis] = useState(null);
   const [status, setStatus] = useState("loading");
+  const [evidence, setEvidence] = useState(null);
 
   const updateSettings = useCallback((patch) => setSettings((s) => ({ ...s, ...patch })), []);
 
@@ -30,10 +31,10 @@ function App() {
       </header>
       <main style={{ display: "flex", flex: 1, minHeight: 0 }}>
         <aside style={{ width: 340, flexShrink: 0, overflowY: "auto" }}>
-          <ControlPanel settings={settings} onChange={updateSettings} analysis={analysis} status={status} />
+          <ControlPanel settings={settings} onChange={updateSettings} analysis={analysis} status={status} evidence={evidence} />
         </aside>
         <section className="scene-container" style={{ flex: 1, minWidth: 0, height: "100%" }}>
-          <SunTraceScene settings={settings} onAnalysis={setAnalysis} onStatus={setStatus} />
+          <SunTraceScene settings={settings} onAnalysis={setAnalysis} onStatus={setStatus} onEvidence={setEvidence} />
         </section>
       </main>
     </div>

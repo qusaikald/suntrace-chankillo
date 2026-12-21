@@ -135,7 +135,18 @@ Features are cl*ssified as DOCUMENTED, INFERRED, RECONSTRUCTED, HYPOTHESIS, SIMU
 - The Sun model is modern. The horizon uses a modern elevation model along a single direction, not a surveyed horizon.
 - The uncertainty corridor holds the horizon fixed and uses a user-set error value.
 - Alignment is **not validated**.
+## Preliminary results (SIMULATED, not archaeological proof)
 
+Sunrise, terrain horizon from a modern elevation model, observer ±20 m (ASSUMPTION). Inputs are an inferred observer and inferred tower footprints.
+
+| Date | Sun azimuth | Nearest tower (Δ) | Towers touched by ±20 m corridor |
+|---|---|---|---|
+| Jun solstice | 64.94° | Tower 1 (5.13° north of the span) | 1 |
+| Dec solstice | 112.71° | Tower 12 (−0.15°) | 11, 12, 13 |
+| Mar equinox | 89.08° | Tower 6 (0.78°) | 5, 6, 7 |
+| Sep equinox | 88.82° | Tower 6 (1.04°) | 5, 6, 7 |
+
+"Touched" means alignment cannot be ruled out at that observer error. It is not evidence that the towers were aligned to a given sunrise.
 ## Disclaimer
 
 SunTrace is an educational and technical visualization project. Modern astronomical calculations, reconstructed geometry, and interactive visualizations should not be interpreted as direct archaeological proof. Historical claims, reconstruction decisions, spatial data, and astronomical assumptions are documented with their sources and confidence levels as the project develops.

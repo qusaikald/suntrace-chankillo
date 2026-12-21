@@ -9,7 +9,9 @@ import "@esri/calcite-components/components/calcite-input-number";
 import "@esri/calcite-components/components/calcite-switch";
 import "@esri/calcite-components/components/calcite-button";
 import "@esri/calcite-components/components/calcite-notice";
+import "@esri/calcite-components/components/calcite-chip";
 import { MAX_OBSERVER_UNCERTAINTY_M } from "../lib/uncertainty.js";
+import { EVIDENCE_LAYERS } from "../lib/evidence.js";
 
 const PRESETS = [
   { label: "Jun solstice (≈21 Jun)", md: "06-21" },
@@ -35,7 +37,64 @@ const fmt = (x, n = 2) => (Number.isFinite(x) ? x.toFixed(n) : "—");
 const peruTime = (d) =>
   d.toLocaleTimeString("en-GB", { timeZone: "America/Lima", hour: "2-digit", minute: "2-digit" });
 
-function ControlPanel({ settings, onChange, analysis, status }) {
+function EvidenceBlock({ evidence }) {
+  return (
+    <calcite-block heading="Evidence and sources" description="What each layer is and how sure we are" collapsible>
+      {EVIDENCE_LAYERS.map((layer, i) => {
+        const data = evidence ? evidence[layer.id] : null;
+        const hasData = data && !data.error;
+        const dataEvidence = hasData ? data.evidence : [];
+        const dataAccuracy = hasData ? data.accuracy : [];
+        const dataSource = hasData ? data.source : [];
+        const matches = dataEvidence.length === 0 || dataEvidence.some((v) => v.toUpperCase().includes(layer.label));
+        const source = dataSource.length ? dataSource.join("; ") : layer.fallbackSource || "No source text found in the data.";
+        return (
+          <div
+            key={layer.id}
+            style={{
+              fontSize: 13,
+              lineHeight: 1.5,
+              padding: "8px 0",
+              borderTop: i === 0 ? "none" : "1px solid var(--calcite-color-border-3, #ccc)",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+              <strong>{layer.name}</strong>
+              <calcite-chip scale="s" kind="neutral" appearance="outline-fill" label={layer.label}>
+                {layer.label}
+              </calcite-chip>
+            </div>
+            <div>{layer.description}</div>
+            <div>
+              <strong>Source:</strong> {source}
+            </div>
+            {hasData && (dataEvidence.length > 0 || dataAccuracy.length > 0) && (
+              <div>
+                <em>
+                  In the data
+                  {dataEvidence.length > 0 && <> · Evidence_Type: {dataEvidence.join(", ")}</>}
+                  {dataAccuracy.length > 0 && <> · Accuracy_Status: {dataAccuracy.join(", ")}</>}
+                </em>
+              </div>
+            )}
+            {!matches && (
+              <div>
+                <em>The data label differs from the label above. Check the GeoJSON.</em>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <calcite-notice open kind="info" scale="s" style={{ marginTop: 8 }}>
+        <div slot="message">
+          DOCUMENTED = published source. INFERRED = derived by us from imagery or a plan. SIMULATED = modern calculation. ASSUMPTION = user-set value. None of these is archaeological proof.
+        </div>
+      </calcite-notice>
+    </calcite-block>
+  );
+}
+
+function ControlPanel({ settings, onChange, analysis, status, evidence }) {
   const dateRef = useRef(null);
   const eventRef = useRef(null);
   const horizonModeRef = useRef(null);
@@ -159,7 +218,6 @@ function ControlPanel({ settings, onChange, analysis, status }) {
             )}
           </div>
         )}
-
         {status === "ready" && ok && un && !un.error && (
           <div style={{ fontSize: 14, lineHeight: 1.6, marginTop: 12, paddingTop: 8, borderTop: "1px solid var(--calcite-color-border-3, #ccc)" }}>
             <div><strong>Uncertainty (ASSUMPTION):</strong> observer ±{fmt(un.uncertaintyM, 0)} m ≈ ±{fmt(un.closest.angularHalfWidthDeg, 1)}° at the closest tower ({fmt(un.closest.distanceM, 0)} m away)</div>
@@ -181,13 +239,14 @@ function ControlPanel({ settings, onChange, analysis, status }) {
             <div slot="message">Uncertainty corridor unavailable ({un.error}).</div>
           </calcite-notice>
         )}
-
         <calcite-notice open kind="info" scale="s" style={{ marginTop: 12 }}>
           <div slot="message">
             Modern sky model and modern elevation model, inferred observer (±tens of m) and inferred tower footprints. Not archaeological proof.
           </div>
         </calcite-notice>
       </calcite-block>
+
+      <EvidenceBlock evidence={evidence} />
     </calcite-panel>
   );
 }
