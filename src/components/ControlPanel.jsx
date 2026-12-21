@@ -1,0 +1,129 @@
+import { useEffect, useRef } from "react";
+import "@esri/calcite-components/components/calcite-panel";
+import "@esri/calcite-components/components/calcite-block";
+import "@esri/calcite-components/components/calcite-label";
+import "@esri/calcite-components/components/calcite-input-date-picker";
+import "@esri/calcite-components/components/calcite-segmented-control";
+import "@esri/calcite-components/components/calcite-segmented-control-item";
+import "@esri/calcite-components/components/calcite-input-number";
+import "@esri/calcite-components/components/calcite-switch";
+import "@esri/calcite-components/components/calcite-button";
+import "@esri/calcite-components/components/calcite-notice";
+
+const PRESETS = [
+  { label: "Jun solstice (≈21 Jun)", md: "06-21" },
+  { label: "Dec solstice (≈21 Dec)", md: "12-21" },
+  { label: "Mar equinox (≈20 Mar)", md: "03-20" },
+  { label: "Sep equinox (≈22 Sep)", md: "09-22" },
+];
+
+/** Attach a Calcite custom event listener via ref (works with any React version). */
+function useCalciteEvent(ref, eventName, handler) {
+  const saved = useRef(handler);
+  saved.current = handler;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const listener = (e) => saved.current(e);
+    el.addEventListener(eventName, listener);
+    return () => el.removeEventListener(eventName, listener);
+  }, [ref, eventName]);
+}
+
+const fmt = (x, n = 2) => (Number.isFinite(x) ? x.toFixed(n) : "—");
+const peruTime = (d) =>
+  d.toLocaleTimeString("en-GB", { timeZone: "America/Lima", hour: "2-digit", minute: "2-digit" });
+
+function ControlPanel({ settings, onChange, analysis, status }) {
+  const dateRef = useRef(null);
+  const eventRef = useRef(null);
+  const horizonRef = useRef(null);
+  const refractionRef = useRef(null);
+  const staticRef = useRef(null);
+
+  // Keep the date picker in sync when a preset button changes the date.
+  useEffect(() => {
+    if (dateRef.current && dateRef.current.value !== settings.date) dateRef.current.value = settings.date;
+  }, [settings.date]);
+
+  useCalciteEvent(dateRef, "calciteInputDatePickerChange", (e) => {
+    const v = e.target.value;
+    if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)) onChange({ date: v });
+  });
+  useCalciteEvent(eventRef, "calciteSegmentedControlChange", (e) => onChange({ event: e.target.value }));
+  useCalciteEvent(horizonRef, "calciteInputNumberChange", (e) => {
+    const v = Number(e.target.value);
+    if (Number.isFinite(v) && v >= -2 && v <= 10) onChange({ horizonAltDeg: v });
+  });
+  useCalciteEvent(refractionRef, "calciteSwitchChange", (e) => onChange({ refraction: e.target.checked }));
+  useCalciteEvent(staticRef, "calciteSwitchChange", (e) => onChange({ showStatic: e.target.checked }));
+
+  const year = settings.date.slice(0, 4);
+  const ok = analysis && analysis.ok;
+
+  return (
+    <calcite-panel heading="Solar alignment" description="Western Observing Point (INFERRED)">
+      <calcite-block heading="Settings" expanded>
+        <calcite-label>
+          Date
+          <calcite-input-date-picker ref={dateRef} value={settings.date} overlay-positioning="fixed"></calcite-input-date-picker>
+        </calcite-label>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
+          {PRESETS.map((p) => (
+            <calcite-button key={p.md} appearance="outline" scale="s" onClick={() => onChange({ date: `${year}-${p.md}` })}>
+              {p.label}
+            </calcite-button>
+          ))}
+        </div>
+        <calcite-label>
+          Event
+          <calcite-segmented-control ref={eventRef} width="full">
+            <calcite-segmented-control-item value="sunrise" checked={settings.event === "sunrise" ? true : undefined}>Sunrise</calcite-segmented-control-item>
+            <calcite-segmented-control-item value="sunset" checked={settings.event === "sunset" ? true : undefined}>Sunset</calcite-segmented-control-item>
+          </calcite-segmented-control>
+        </calcite-label>
+        <calcite-label>
+          Horizon altitude (°) — ASSUMPTION (0 = flat horizon)
+          <calcite-input-number ref={horizonRef} value={String(settings.horizonAltDeg)} min="-2" max="10" step="0.1"></calcite-input-number>
+        </calcite-label>
+        <calcite-label layout="inline">
+          <calcite-switch ref={refractionRef} checked={settings.refraction ? true : undefined}></calcite-switch>
+          Refraction + upper limb (first gleam)
+        </calcite-label>
+        <calcite-label layout="inline">
+          <calcite-switch ref={staticRef} checked={settings.showStatic ? true : undefined}></calcite-switch>
+          Show ArcGIS Pro solstice lines (static)
+        </calcite-label>
+      </calcite-block>
+
+      <calcite-block heading="Result (SIMULATED · PRELIMINARY)" expanded>
+        {status !== "ready" && <calcite-notice open kind={status === "error" ? "danger" : "brand"}><div slot="message">{status === "error" ? "Data failed to load — see console." : "Loading layers…"}</div></calcite-notice>}
+        {status === "ready" && analysis && !analysis.ok && (
+          <calcite-notice open kind="warning"><div slot="message">{analysis.message}</div></calcite-notice>
+        )}
+        {status === "ready" && ok && (
+          <div style={{ fontSize: 14, lineHeight: 1.6 }}>
+            <div><strong>Sun azimuth:</strong> {fmt(analysis.event.azimuthDeg)}° (true north)</div>
+            <div><strong>Time:</strong> {peruTime(analysis.event.timeUTC)} Peru time</div>
+            <div><strong>Declination:</strong> {fmt(analysis.event.declinationDeg, 3)}°</div>
+            {analysis.applicable ? (
+              <>
+                <div><strong>Nearest tower:</strong> {analysis.comparison.nearest.id} (Δ {fmt(analysis.comparison.nearest.diffDeg)}°)</div>
+                <div><strong>Position:</strong> {analysis.summary}</div>
+              </>
+            ) : (
+              <div><strong>Towers:</strong> {analysis.summary}</div>
+            )}
+          </div>
+        )}
+        <calcite-notice open kind="info" scale="s" style={{ marginTop: 12 }}>
+          <div slot="message">
+            Modern sky model, inferred observer (±tens of m) and inferred tower footprints. Not archaeological proof.
+          </div>
+        </calcite-notice>
+      </calcite-block>
+    </calcite-panel>
+  );
+}
+
+export default ControlPanel;

@@ -1,20 +1,38 @@
+import { useCallback, useState } from "react";
 import SunTraceScene from "./components/sunTraceScene";
+import ControlPanel from "./components/ControlPanel";
 import "./App.css";
 
-function App() {
-  return (
-    <main className="app">
-      <header className="app-header">
-        <div>
-          <h1>SunTrace</h1>
-          <p>Chankillo Solar Calendar Explorer</p>
-        </div>
-      </header>
+const DEFAULT_SETTINGS = {
+  date: "2026-06-21",
+  event: "sunrise",
+  horizonAltDeg: 0,
+  refraction: false,
+  showStatic: true,
+};
 
-      <section className="scene-container">
-        <SunTraceScene />
-      </section>
-    </main>
+function App() {
+  const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+  const [analysis, setAnalysis] = useState(null);
+  const [status, setStatus] = useState("loading");
+
+  const updateSettings = useCallback((patch) => setSettings((s) => ({ ...s, ...patch })), []);
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
+      <header style={{ padding: "8px 16px" }}>
+        <h1 style={{ margin: 0, fontSize: 20 }}>SunTrace</h1>
+        <p style={{ margin: 0, fontSize: 13 }}>Chankillo Solar Calendar Explorer</p>
+      </header>
+      <main style={{ display: "flex", flex: 1, minHeight: 0 }}>
+        <aside style={{ width: 340, flexShrink: 0, overflowY: "auto" }}>
+          <ControlPanel settings={settings} onChange={updateSettings} analysis={analysis} status={status} />
+        </aside>
+        <section className="scene-container" style={{ flex: 1, minWidth: 0, height: "100%" }}>
+          <SunTraceScene settings={settings} onAnalysis={setAnalysis} onStatus={setStatus} />
+        </section>
+      </main>
+    </div>
   );
 }
 
