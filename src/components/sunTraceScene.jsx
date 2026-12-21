@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import "@arcgis/map-components/components/arcgis-scene";
 import "@arcgis/map-components/components/arcgis-zoom";
 import GeoJSONLayer from "@arcgis/core/layers/GeoJSONLayer.js";
+import { runSolarSelfCheck } from "../lib/selfCheck.js";
 
 const DATA = import.meta.env.BASE_URL + "data/";
 
@@ -49,7 +50,7 @@ function makeLayers() {
     popupTemplate: { title: "{Site_Name}", content: "Source: {Source}<br>{Notes}" },
   });
 
-  return { towers, layers: [reference, towers, sightlines, observer] };
+  return { towers, observer, layers: [reference, towers, sightlines, observer] };
 }
 
 function SunTraceScene() {
@@ -62,11 +63,14 @@ function SunTraceScene() {
     const addLayers = async () => {
       const view = el.view;
       if (!view || !el.map || el.map.findLayerById("towers")) return;
-      const { towers, layers } = makeLayers();
+      const { towers, observer, layers } = makeLayers();
       el.map.addMany(layers);
       try {
-        await towers.load();
+        await Promise.all([towers.load(), observer.load()]);
         await view.goTo({ target: towers.fullExtent.clone().expand(3), tilt: 65 });
+        if (import.meta.env.DEV) {
+          runSolarSelfCheck({ observerLayer: observer, towersLayer: towers });
+        }
       } catch (err) {
         console.error("SunTrace layer load failed:", err);
       }
