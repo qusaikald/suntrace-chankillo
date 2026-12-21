@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import SunTraceScene from "./components/sunTraceScene";
 import ControlPanel from "./components/ControlPanel";
+import { DEFAULT_OBSERVER_UNCERTAINTY_M } from "./lib/uncertainty.js";
 import "./App.css";
 
 const DEFAULT_SETTINGS = {
@@ -10,6 +11,8 @@ const DEFAULT_SETTINGS = {
   horizonAltDeg: 0,
   refraction: false,
   showStatic: true,
+  uncertaintyM: DEFAULT_OBSERVER_UNCERTAINTY_M, // ± metres, ASSUMPTION
+  showUncertainty: true,
 };
 
 function App() {

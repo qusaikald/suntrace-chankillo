@@ -9,6 +9,7 @@ import "@esri/calcite-components/components/calcite-input-number";
 import "@esri/calcite-components/components/calcite-switch";
 import "@esri/calcite-components/components/calcite-button";
 import "@esri/calcite-components/components/calcite-notice";
+import { MAX_OBSERVER_UNCERTAINTY_M } from "../lib/uncertainty.js";
 
 const PRESETS = [
   { label: "Jun solstice (≈21 Jun)", md: "06-21" },
@@ -41,6 +42,8 @@ function ControlPanel({ settings, onChange, analysis, status }) {
   const horizonRef = useRef(null);
   const refractionRef = useRef(null);
   const staticRef = useRef(null);
+  const uncertaintyRef = useRef(null);
+  const showUncertaintyRef = useRef(null);
 
   // Keep the date picker in sync when a preset button changes the date.
   useEffect(() => {
@@ -57,13 +60,19 @@ function ControlPanel({ settings, onChange, analysis, status }) {
     const v = Number(e.target.value);
     if (Number.isFinite(v) && v >= -2 && v <= 10) onChange({ horizonAltDeg: v });
   });
+  useCalciteEvent(uncertaintyRef, "calciteInputNumberChange", (e) => {
+    const v = Number(e.target.value);
+    if (Number.isFinite(v) && v >= 0 && v <= MAX_OBSERVER_UNCERTAINTY_M) onChange({ uncertaintyM: v });
+  });
   useCalciteEvent(refractionRef, "calciteSwitchChange", (e) => onChange({ refraction: e.target.checked }));
   useCalciteEvent(staticRef, "calciteSwitchChange", (e) => onChange({ showStatic: e.target.checked }));
+  useCalciteEvent(showUncertaintyRef, "calciteSwitchChange", (e) => onChange({ showUncertainty: e.target.checked }));
 
   const year = settings.date.slice(0, 4);
   const ok = analysis && analysis.ok;
   const pending = analysis && analysis.pending;
   const hz = ok ? analysis.horizon : null;
+  const un = ok && analysis.applicable ? analysis.uncertainty : null;
 
   return (
     <calcite-panel heading="Solar alignment" description="Western Observing Point (INFERRED)">
@@ -96,6 +105,14 @@ function ControlPanel({ settings, onChange, analysis, status }) {
         <calcite-label>
           Manual horizon altitude (°) — ASSUMPTION (0 = flat)
           <calcite-input-number ref={horizonRef} value={String(settings.horizonAltDeg)} min="-2" max="10" step="0.1" disabled={settings.horizonMode === "terrain" ? true : undefined}></calcite-input-number>
+        </calcite-label>
+        <calcite-label>
+          Observer position uncertainty (± m) — ASSUMPTION
+          <calcite-input-number ref={uncertaintyRef} value={String(settings.uncertaintyM)} min="0" max={String(MAX_OBSERVER_UNCERTAINTY_M)} step="5"></calcite-input-number>
+        </calcite-label>
+        <calcite-label layout="inline">
+          <calcite-switch ref={showUncertaintyRef} checked={settings.showUncertainty ? true : undefined}></calcite-switch>
+          Show uncertainty corridor on the map
         </calcite-label>
         <calcite-label layout="inline">
           <calcite-switch ref={refractionRef} checked={settings.refraction ? true : undefined}></calcite-switch>
@@ -142,6 +159,29 @@ function ControlPanel({ settings, onChange, analysis, status }) {
             )}
           </div>
         )}
+
+        {status === "ready" && ok && un && !un.error && (
+          <div style={{ fontSize: 14, lineHeight: 1.6, marginTop: 12, paddingTop: 8, borderTop: "1px solid var(--calcite-color-border-3, #ccc)" }}>
+            <div><strong>Uncertainty (ASSUMPTION):</strong> observer ±{fmt(un.uncertaintyM, 0)} m ≈ ±{fmt(un.closest.angularHalfWidthDeg, 1)}° at the closest tower ({fmt(un.closest.distanceM, 0)} m away)</div>
+            <div>
+              <strong>Towers touched by the corridor:</strong>{" "}
+              {un.inside.length ? un.inside.map((t) => t.id).join(", ") : "none"}
+            </div>
+            <div><strong>Closest tower ({un.closest.id}) needs an observer shift of:</strong> ≈{fmt(un.closest.requiredShiftM, 0)} m sideways</div>
+            <calcite-notice open kind="warning" scale="s" style={{ marginTop: 8 }}>
+              <div slot="message">
+                “Touched” means alignment cannot be ruled out if the observer is off by that much. It is not evidence that the towers were aligned to this sunrise.
+              </div>
+            </calcite-notice>
+            {un.fallbackUsed && <div><em>Footprint test unavailable; centroid distance was used instead.</em></div>}
+          </div>
+        )}
+        {status === "ready" && ok && un && un.error && (
+          <calcite-notice open kind="warning" scale="s" style={{ marginTop: 12 }}>
+            <div slot="message">Uncertainty corridor unavailable ({un.error}).</div>
+          </calcite-notice>
+        )}
+
         <calcite-notice open kind="info" scale="s" style={{ marginTop: 12 }}>
           <div slot="message">
             Modern sky model and modern elevation model, inferred observer (±tens of m) and inferred tower footprints. Not archaeological proof.

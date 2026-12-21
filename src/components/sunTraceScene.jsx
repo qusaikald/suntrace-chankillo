@@ -9,6 +9,7 @@ import Polyline from "@arcgis/core/geometry/Polyline.js";
 import { ensureAlignmentEngine, towerBearings } from "../lib/alignment.js";
 import { runAnalysis, sightlineEnd } from "../lib/analysis.js";
 import { solveTerrainHorizon } from "../lib/horizon.js";
+import { ensureUncertaintyEngine, computeUncertainty } from "../lib/uncertainty.js";
 import { runSolarSelfCheck } from "../lib/selfCheck.js";
 
 const DATA = import.meta.env.BASE_URL + "data/";
@@ -76,13 +77,26 @@ function makeLayers() {
     popupTemplate: { title: "{Site_Name}", content: "Source: {Source}<br>{Notes}" },
   });
 
+  const uncertaintyLayer = new GraphicsLayer({
+    id: "uncertainty-corridor",
+    title: "Observer-uncertainty corridor (ASSUMPTION)",
+    elevationInfo: { mode: "on-the-ground" },
+  });
+
   const live = new GraphicsLayer({
     id: "live-sightline",
     title: "Selected-date sightline (SIMULATED)",
     elevationInfo: { mode: "on-the-ground" },
   });
 
-  return { towers, sightlines, observer, live, layers: [reference, towers, sightlines, live, observer] };
+  return {
+    towers,
+    sightlines,
+    observer,
+    uncertaintyLayer,
+    live,
+    layers: [reference, towers, sightlines, uncertaintyLayer, live, observer],
+  };
 }
 
 async function queryAll(layer) {
@@ -97,7 +111,7 @@ async function queryAll(layer) {
 
 function SunTraceScene({ settings, onAnalysis, onStatus }) {
   const sceneRef = useRef(null);
-  const sceneData = useRef(null); // { view, layers, observerPoint, bearings, towersView, elevation, highlight }
+  const sceneData = useRef(null); // { view, layers, observerPoint, bearings, towersView, elevation, uncertaintyReady, highlight }
   const [ready, setReady] = useState(false);
 
   // 1) Build the scene once: layers, camera, observer + tower bearings (SDK operators).
@@ -115,17 +129,31 @@ function SunTraceScene({ settings, onAnalysis, onStatus }) {
         const [obsFeatures, towerFeatures] = await Promise.all([queryAll(built.observer), queryAll(built.towers)]);
         const observerPoint = obsFeatures.find((g) => g.geometry?.type === "point")?.geometry;
         if (!observerPoint) throw new Error("No observer point found.");
-        const bearings = towerBearings(observerPoint, towerFeatures).map((b, i) => ({
-          ...b,
-          objectId: towerFeatures.find((f) => f.attributes === b.attributes)?.getObjectId?.() ?? b.attributes[built.towers.objectIdField] ?? i,
-        }));
+        const bearings = towerBearings(observerPoint, towerFeatures).map((b, i) => {
+          const feature = towerFeatures.find((f) => f.attributes === b.attributes);
+          return {
+            ...b,
+            geometry: feature?.geometry,
+            objectId: feature?.getObjectId?.() ?? b.attributes[built.towers.objectIdField] ?? i,
+          };
+        });
         const towersView = await view.whenLayerView(built.towers);
+
         let elevation = null;
         try {
           elevation = await getElevationService(el.map);
         } catch (err) {
           console.error("SunTrace elevation service unavailable:", err);
         }
+
+        let uncertaintyReady = false;
+        try {
+          await ensureUncertaintyEngine();
+          uncertaintyReady = true;
+        } catch (err) {
+          console.error("SunTrace uncertainty engine unavailable:", err);
+        }
+
         sceneData.current = {
           view,
           ...built,
@@ -134,6 +162,7 @@ function SunTraceScene({ settings, onAnalysis, onStatus }) {
           bearings,
           towersView,
           elevation,
+          uncertaintyReady,
           highlight: null,
         };
         await view.goTo({ target: built.towers.fullExtent.clone().expand(3), tilt: 65 });
@@ -177,12 +206,42 @@ function SunTraceScene({ settings, onAnalysis, onStatus }) {
       }
 
       const result = runAnalysis(effective, d.observer, d.bearings, horizon);
-      onAnalysis?.(result);
+
+      let uncertainty = null;
+      if (result.ok && result.applicable && d.uncertaintyReady) {
+        try {
+          uncertainty = computeUncertainty({
+            observerPoint: d.observerPoint,
+            sunAzimuthDeg: result.event.azimuthDeg,
+            uncertaintyM: settings.uncertaintyM,
+            perTower: result.comparison.perTower,
+          });
+        } catch (err) {
+          console.error("SunTrace uncertainty failed:", err);
+          uncertainty = { error: err.message || String(err) };
+        }
+      }
+      onAnalysis?.({ ...result, uncertainty });
 
       d.live.removeAll();
+      d.uncertaintyLayer.removeAll();
       d.highlight?.remove();
       d.highlight = null;
       if (!result.ok) return;
+
+      if (settings.showUncertainty && uncertainty?.corridor) {
+        d.uncertaintyLayer.add(
+          new Graphic({
+            geometry: uncertainty.corridor,
+            symbol: {
+              type: "simple-fill",
+              color: [255, 215, 0, 0.18],
+              outline: { color: [255, 215, 0, 0.9], width: 1, style: "dash" },
+            },
+            attributes: { uncertaintyM: uncertainty.uncertaintyM },
+          })
+        );
+      }
 
       const end = sightlineEnd(d.observerPoint, result.event.azimuthDeg);
       d.live.add(
@@ -192,7 +251,12 @@ function SunTraceScene({ settings, onAnalysis, onStatus }) {
           attributes: { azimuth: result.event.azimuthDeg },
         })
       );
-      if (result.applicable) d.highlight = d.towersView.highlight(result.comparison.nearest.objectId);
+
+      // Highlight the towers the corridor touches; fall back to the nearest tower.
+      if (result.applicable) {
+        const ids = (uncertainty?.inside ?? []).map((t) => t.objectId).filter((v) => v !== undefined && v !== null);
+        d.highlight = d.towersView.highlight(ids.length ? ids : result.comparison.nearest.objectId);
+      }
     };
 
     run();
@@ -210,7 +274,7 @@ function SunTraceScene({ settings, onAnalysis, onStatus }) {
       <div style={{ position: "absolute", bottom: 16, left: 16, maxWidth: 360, padding: 12, background: "rgba(0,0,0,0.75)", color: "white", fontSize: 13, borderRadius: 6 }}>
         <strong>PRELIMINARY</strong><br />
         Towers: imagery-derived (INFERRED). Observer: digitized from Ghezzi &amp; Ruggles 2007 Fig. 2, plan georeferenced with 3 ridge control points (INFERRED, ±tens of m).
-        Dashed line: selected date, modern calculation and modern terrain (SIMULATED). Not archaeological proof.
+        Dashed line: selected date, modern calculation and modern terrain (SIMULATED). Shaded corridor: assumed observer error (ASSUMPTION). Not archaeological proof.
       </div>
     </div>
   );
