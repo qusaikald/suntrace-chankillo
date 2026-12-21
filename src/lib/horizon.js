@@ -7,6 +7,12 @@
  * Because the sunrise azimuth depends on the horizon altitude (and vice versa), the two
  * are solved together by fixed-point iteration.
  *
+ * Milestone 06 test additions (SIMULATED, no archaeological conclusion):
+ *  - the raw profile keeps ground elevation per sample (not just angle)
+ *  - optional "ignore the first N m" horizon, derived from the cached raw profile (no extra queries)
+ *  - a baseline (all-distance) solve is returned next to the ignore-near solve for comparison
+ *  - dev console logger + helpers used by the panel chart/table
+ *
  * Evidence: modern elevation model → SIMULATED. Observer position is INFERRED (±tens of m).
  * The service is injected (anything with queryElevation), so the maths is testable without a browser.
  */
@@ -15,35 +21,45 @@ import { sunEvent } from "./solar.js";
 import { destination } from "./analysis.js";
 
 const DEG = 180 / Math.PI;
-
 export const EARTH_RADIUS_M = 6371008.8;
 export const EYE_HEIGHT_M = 1.7;
 export const HORIZON_MAX_DISTANCE_M = 25000;
 export const HORIZON_STEP_M = 100;
 export const DEM_RESOLUTION_M = 30;
+export const IGNORE_NEAR_M = 500;
 const REFRACTION_K = 0.13; // standard terrestrial refraction coefficient (used only when refraction is on)
 const MAX_ITERATIONS = 5;
 const TOLERANCE_DEG = 0.005;
 
-const cache = new WeakMap(); // service -> Map(key -> profile)
+const cache = new WeakMap(); // service -> Map(key -> RAW profile; the ignore-near filter is applied after the cache)
 
 async function sampleElevations(service, multipoint) {
   try {
-    return await service.queryElevation(multipoint, { demResolution: DEM_RESOLUTION_M });
+    const result = await service.queryElevation(multipoint, { demResolution: DEM_RESOLUTION_M });
+    return { result, demOptionAccepted: true };
   } catch (err) {
     console.warn("SunTrace: demResolution option rejected, retrying with defaults.", err);
-    return service.queryElevation(multipoint);
+    const result = await service.queryElevation(multipoint);
+    return { result, demOptionAccepted: false };
   }
 }
 
-/**
- * Terrain horizon along ONE azimuth.
- * @param {{queryElevation:Function}} service SDK ElevationLayer (or compatible)
- * @param {{lat:number, lon:number}} observer
- * @param {number} azimuthDeg true-north azimuth
- * @param {{refraction?:boolean, maxDistanceM?:number, stepM?:number, eyeHeightM?:number}} [opts]
- */
-export async function horizonProfile(service, observer, azimuthDeg, opts = {}) {
+/** What the SDK actually exposes about the elevation service. Anything not exposed stays null (UNCERTAIN). */
+function describeService(service, result, demOptionAccepted) {
+  const lods = service?.tileInfo?.lods;
+  const finest = lods && lods.length ? lods[lods.length - 1] : null;
+  return {
+    requestedDemResolutionM: DEM_RESOLUTION_M,
+    demOptionAccepted,
+    resultKeys: result ? Object.keys(result) : [],
+    returnedResolutionM: result?.demResolution ?? result?.resolution ?? null, // not part of the documented result; usually null
+    tileInfoFinestLodResolution: finest?.resolution ?? null, // service tile pyramid, NOT the DEM's native resolution
+    tileInfoWkid: service?.tileInfo?.spatialReference?.wkid ?? null,
+  };
+}
+
+/** Fetch (or reuse) the RAW profile along one azimuth: every sample keeps distance, ground elevation and angle. */
+async function fetchRawProfile(service, observer, azimuthDeg, opts = {}) {
   const {
     refraction = false,
     maxDistanceM = HORIZON_MAX_DISTANCE_M,
@@ -62,7 +78,11 @@ export async function horizonProfile(service, observer, azimuthDeg, opts = {}) {
     const p = destination(observer.lat, observer.lon, azimuthDeg, i * stepM);
     points.push([p.lon, p.lat]);
   }
-  const result = await sampleElevations(service, new Multipoint({ points, spatialReference: { wkid: 4326 } }));
+
+  const { result, demOptionAccepted } = await sampleElevations(
+    service,
+    new Multipoint({ points, spatialReference: { wkid: 4326 } })
+  );
   const pts = result?.geometry?.points;
   const noData = result?.noDataValue;
   if (!pts || pts.length !== points.length) throw new Error("Elevation service returned no usable samples.");
@@ -72,7 +92,6 @@ export async function horizonProfile(service, observer, azimuthDeg, opts = {}) {
   if (!valid(z0)) throw new Error("No elevation value at the observer location.");
 
   const kFactor = refraction ? 1 - REFRACTION_K : 1;
-  let best = { angleDeg: -90, distanceM: 0, elevationM: z0 };
   const profile = [];
   for (let i = 1; i < pts.length; i++) {
     const z = pts[i][2];
@@ -80,16 +99,12 @@ export async function horizonProfile(service, observer, azimuthDeg, opts = {}) {
     const d = i * stepM;
     const drop = (d * d * kFactor) / (2 * EARTH_RADIUS_M); // Earth curvature (reduced by refraction when on)
     const angleDeg = Math.atan2(z - (z0 + eyeHeightM) - drop, d) * DEG;
-    profile.push({ distanceM: d, angleDeg });
-    if (angleDeg > best.angleDeg) best = { angleDeg, distanceM: d, elevationM: z };
+    profile.push({ distanceM: d, elevationM: z, angleDeg });
   }
   if (!profile.length) throw new Error("All elevation samples were no-data.");
 
-  const out = {
+  const raw = {
     azimuthDeg,
-    horizonAltDeg: best.angleDeg,
-    distanceM: best.distanceM,
-    obstructionElevationM: best.elevationM,
     observerGroundM: z0,
     eyeHeightM,
     maxDistanceM,
@@ -97,24 +112,48 @@ export async function horizonProfile(service, observer, azimuthDeg, opts = {}) {
     validSamples: profile.length,
     totalSamples: n,
     profile,
+    serviceInfo: describeService(service, result, demOptionAccepted),
   };
-  perService.set(key, out);
-  return out;
+  perService.set(key, raw);
+  return raw;
+}
+
+/** Highest angle in the profile at distance >= minDistanceM. */
+function pickHorizon(raw, minDistanceM = 0) {
+  let best = null;
+  for (const s of raw.profile) {
+    if (s.distanceM < minDistanceM) continue;
+    if (!best || s.angleDeg > best.angleDeg) best = s;
+  }
+  if (!best) throw new Error(`No valid elevation samples at or beyond ${minDistanceM} m.`);
+  return {
+    ...raw,
+    minDistanceM,
+    horizonAltDeg: best.angleDeg,
+    distanceM: best.distanceM,
+    obstructionElevationM: best.elevationM,
+  };
+}
+
+/**
+ * Terrain horizon along ONE azimuth.
+ * @param {{queryElevation:Function}} service SDK ElevationLayer (or compatible)
+ * @param {{lat:number, lon:number}} observer
+ * @param {number} azimuthDeg true-north azimuth
+ * @param {{refraction?:boolean, maxDistanceM?:number, stepM?:number, eyeHeightM?:number, minDistanceM?:number}} [opts]
+ */
+export async function horizonProfile(service, observer, azimuthDeg, opts = {}) {
+  const { minDistanceM = 0, ...rest } = opts;
+  return pickHorizon(await fetchRawProfile(service, observer, azimuthDeg, rest), minDistanceM);
 }
 
 const angDiff = (a, b) => ((((a - b) % 360) + 540) % 360) - 180;
 
-/**
- * Solve sunrise/sunset azimuth and terrain horizon together.
- * @param {{queryElevation:Function}} service
- * @param {{lat:number, lon:number}} observer
- * @param {{date:string, event:"sunrise"|"sunset", refraction:boolean}} settings
- * @returns {Promise<object>} horizon info incl. horizonAltDeg, converged, iterations
- */
-export async function solveTerrainHorizon(service, observer, settings) {
+async function solve(service, observer, settings, minDistanceM) {
   const limb = settings.refraction ? "upper" : "center";
   let h = 0;
   let az = null;
+  let sunAz = null;
   let info = null;
   let converged = false;
   let iterations = 0;
@@ -128,12 +167,13 @@ export async function solveTerrainHorizon(service, observer, settings) {
       limb,
     });
     if (!ev) throw new Error("The Sun does not cross the terrain horizon on this date.");
+    sunAz = ev.azimuthDeg;
     if (az !== null && Math.abs(angDiff(ev.azimuthDeg, az)) < TOLERANCE_DEG) {
       converged = true;
       break;
     }
     az = ev.azimuthDeg;
-    info = await horizonProfile(service, observer, az, { refraction: settings.refraction });
+    info = pickHorizon(await fetchRawProfile(service, observer, az, { refraction: settings.refraction }), minDistanceM);
     const next = info.horizonAltDeg;
     if (Math.abs(next - h) < TOLERANCE_DEG) {
       h = next;
@@ -142,5 +182,72 @@ export async function solveTerrainHorizon(service, observer, settings) {
     }
     h = next;
   }
-  return { ...info, horizonAltDeg: h, converged, iterations };
+  return { ...info, horizonAltDeg: h, sunAzimuthDeg: sunAz, converged, iterations };
+}
+
+/**
+ * Solve sunrise/sunset azimuth and terrain horizon together.
+ * If settings.horizonIgnoreNearM > 0 the horizon ignores samples closer than that distance, and the result carries
+ * `baseline` (the normal all-distance solve) so the panel can show how much the near ridge moves the azimuth.
+ * @param {{queryElevation:Function}} service
+ * @param {{lat:number, lon:number}} observer
+ * @param {{date:string, event:"sunrise"|"sunset", refraction:boolean, horizonIgnoreNearM?:number}} settings
+ * @returns {Promise<object>} horizon info incl. horizonAltDeg, sunAzimuthDeg, converged, iterations, profile
+ */
+export async function solveTerrainHorizon(service, observer, settings) {
+  const ignoreM = Number(settings.horizonIgnoreNearM) > 0 ? Number(settings.horizonIgnoreNearM) : 0;
+  const main = await solve(service, observer, settings, ignoreM);
+  if (!ignoreM) return main;
+  const all = await solve(service, observer, settings, 0);
+  return {
+    ...main,
+    baseline: {
+      sunAzimuthDeg: all.sunAzimuthDeg,
+      horizonAltDeg: all.horizonAltDeg,
+      distanceM: all.distanceM,
+      obstructionElevationM: all.obstructionElevationM,
+    },
+  };
+}
+
+/** Profile sample at an exact distance (multiples of the step), or null. */
+export function sampleAt(info, distanceM) {
+  return info?.profile?.find((s) => s.distanceM === distanceM) ?? null;
+}
+
+/** Highest angle in distance bands [from, to). Used to see whether the 0.2 km value is the near ridge or distant terrain. */
+export function bandMaxima(info, edgesM = [0, IGNORE_NEAR_M, 2000, Infinity]) {
+  const out = [];
+  for (let i = 0; i < edgesM.length - 1; i++) {
+    const from = edgesM[i];
+    const to = edgesM[i + 1];
+    let best = null;
+    for (const s of info.profile) {
+      if (s.distanceM >= from && s.distanceM < to && (!best || s.angleDeg > best.angleDeg)) best = s;
+    }
+    out.push({ fromM: from, toM: Number.isFinite(to) ? to : info.maxDistanceM, best });
+  }
+  return out;
+}
+
+/** Dev-only console output of the profile (SIMULATED). */
+export function logHorizonProfile(info, label = "") {
+  if (!info || info.error || !info.profile) return;
+  const z0 = info.observerGroundM;
+  const row = (s) => ({
+    distance_m: s.distanceM,
+    elevation_m: Math.round(s.elevationM * 10) / 10,
+    rise_vs_observer_m: Math.round((s.elevationM - z0) * 10) / 10,
+    angle_deg: Math.round(s.angleDeg * 100) / 100,
+    ignored: s.distanceM < (info.minDistanceM || 0),
+  });
+  console.groupCollapsed(`SunTrace horizon profile (SIMULATED) ${label}`.trim());
+  console.log("Azimuth (deg, true north):", info.azimuthDeg.toFixed(2), "| observer ground (m):", z0.toFixed(1), "| eye height (m):", info.eyeHeightM);
+  console.log("Horizon:", info.horizonAltDeg.toFixed(2), "deg at", info.distanceM, "m (ground", info.obstructionElevationM.toFixed(0), "m) | ignore-near (m):", info.minDistanceM || 0);
+  console.log("Samples:", `${info.validSamples}/${info.totalSamples}`, "| step (m):", info.stepM);
+  console.log("Elevation service info (what the SDK exposes):", info.serviceInfo);
+  console.table([100, 200, 300].map((d) => sampleAt(info, d)).filter(Boolean).map(row));
+  console.log("First 3 km of the profile:");
+  console.table(info.profile.filter((s) => s.distanceM <= 3000).map(row));
+  console.groupEnd();
 }

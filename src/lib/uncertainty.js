@@ -70,7 +70,7 @@ export function computeUncertainty({ observerPoint, sunAzimuthDeg, uncertaintyM,
     if (corridor) {
       try {
         inside = t.geometry ? intersectsExecute(corridor, t.geometry) : requiredShiftM <= r;
-      } catch (err) {
+      } catch {
         fallbackUsed = true;
         inside = requiredShiftM <= r; // centroid-based fallback
       }

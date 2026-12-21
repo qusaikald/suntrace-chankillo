@@ -9,6 +9,7 @@ const DEFAULT_SETTINGS = {
   event: "sunrise",
   horizonMode: "terrain", // "terrain" (SDK elevation) | "manual"
   horizonAltDeg: 0,
+  horizonIgnoreNearM: 0, // 0 = normal terrain horizon; 500 = ignore the first 500 m (SIMULATED test)
   refraction: false,
   showStatic: true,
   uncertaintyM: DEFAULT_OBSERVER_UNCERTAINTY_M, // ± metres, ASSUMPTION
