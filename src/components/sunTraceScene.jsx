@@ -342,8 +342,8 @@ function SunTraceScene({ settings, onAnalysis, onStatus, onEvidence, pickEnabled
         geometry: bearing.geometry,
         symbol: {
           type: "simple-fill",
-          color: [0, 255, 255, 0.25],
-          outline: { color: [0, 255, 255, 1], width: 3 },
+          color: [255, 0, 255, 0.3],
+          outline: { color: [255, 0, 255, 1], width: 3 },
         },
         attributes: { towerId: guessTowerId },
       })
@@ -356,8 +356,8 @@ function SunTraceScene({ settings, onAnalysis, onStatus, onEvidence, pickEnabled
         <arcgis-zoom position="top-left"></arcgis-zoom>
       </arcgis-scene>
       {pickEnabled && (
-        <div style={{ position: "absolute", top: 16, left: "50%", transform: "translateX(-50%)", padding: "6px 12px", background: "rgba(0,122,194,0.9)", color: "white", fontSize: 13, borderRadius: 6 }}>
-          Calendar Challenge: click a tower to make your guess
+        <div style={{ position: "absolute", top: 16, left: "50%", transform: "translateX(-50%)", padding: "6px 12px", background: "rgba(176,0,176,0.9)", color: "white", fontSize: 13, borderRadius: 6 }}>
+          Calendar Challenge: click a tower to make your guess (magenta = your guess, cyan = simulated result)
         </div>
       )}
       <div style={{ position: "absolute", bottom: 16, left: 16, maxWidth: 360, padding: 12, background: "rgba(0,0,0,0.75)", color: "white", fontSize: 13, borderRadius: 6 }}>
