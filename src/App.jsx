@@ -7,9 +7,8 @@ import "./App.css";
 const DEFAULT_SETTINGS = {
   date: "2026-06-21",
   event: "sunrise",
-  horizonMode: "terrain", // "terrain" (SDK elevation) | "manual"
+  horizonMode: "terrain", // "terrain" (SDK elevation; all-distance main + far-only comparison) | "manual"
   horizonAltDeg: 0,
-  horizonIgnoreNearM: 0, // 0 = normal terrain horizon; 500 = ignore the first 500 m (SIMULATED test)
   refraction: false,
   showStatic: true,
   uncertaintyM: DEFAULT_OBSERVER_UNCERTAINTY_M, // ± metres, ASSUMPTION

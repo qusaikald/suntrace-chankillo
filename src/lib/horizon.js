@@ -7,11 +7,10 @@
  * Because the sunrise azimuth depends on the horizon altitude (and vice versa), the two
  * are solved together by fixed-point iteration.
  *
- * Milestone 06 test additions (SIMULATED, no archaeological conclusion):
- *  - the raw profile keeps ground elevation per sample (not just angle)
- *  - optional "ignore the first N m" horizon, derived from the cached raw profile (no extra queries)
- *  - a baseline (all-distance) solve is returned next to the ignore-near solve for comparison
- *  - dev console logger + helpers used by the panel chart/table
+ * Horizon mode (Milestone 07 decision C, both side by side):
+ * - MAIN result = all-distance terrain horizon (drives the azimuth, towers and corridor)
+ * - SECONDARY   = far horizon only (samples closer than IGNORE_NEAR_M ignored), returned as `farOnly`
+ *   for comparison. The raw profile is cached per azimuth, so the second solve adds few queries.
  *
  * Evidence: modern elevation model → SIMULATED. Observer position is INFERRED (±tens of m).
  * The service is injected (anything with queryElevation), so the maths is testable without a browser.
@@ -187,27 +186,30 @@ async function solve(service, observer, settings, minDistanceM) {
 
 /**
  * Solve sunrise/sunset azimuth and terrain horizon together.
- * If settings.horizonIgnoreNearM > 0 the horizon ignores samples closer than that distance, and the result carries
- * `baseline` (the normal all-distance solve) so the panel can show how much the near ridge moves the azimuth.
+ * MAIN = all-distance horizon. `farOnly` = the same solve ignoring samples closer than IGNORE_NEAR_M
+ * (SIMULATED comparison; failure there never breaks the main result).
  * @param {{queryElevation:Function}} service
  * @param {{lat:number, lon:number}} observer
- * @param {{date:string, event:"sunrise"|"sunset", refraction:boolean, horizonIgnoreNearM?:number}} settings
- * @returns {Promise<object>} horizon info incl. horizonAltDeg, sunAzimuthDeg, converged, iterations, profile
+ * @param {{date:string, event:"sunrise"|"sunset", refraction:boolean}} settings
+ * @returns {Promise<object>} horizon info incl. horizonAltDeg, sunAzimuthDeg, converged, iterations, profile, farOnly
  */
 export async function solveTerrainHorizon(service, observer, settings) {
-  const ignoreM = Number(settings.horizonIgnoreNearM) > 0 ? Number(settings.horizonIgnoreNearM) : 0;
-  const main = await solve(service, observer, settings, ignoreM);
-  if (!ignoreM) return main;
-  const all = await solve(service, observer, settings, 0);
-  return {
-    ...main,
-    baseline: {
-      sunAzimuthDeg: all.sunAzimuthDeg,
-      horizonAltDeg: all.horizonAltDeg,
-      distanceM: all.distanceM,
-      obstructionElevationM: all.obstructionElevationM,
-    },
-  };
+  const main = await solve(service, observer, settings, 0);
+  let farOnly;
+  try {
+    const far = await solve(service, observer, settings, IGNORE_NEAR_M);
+    farOnly = {
+      minDistanceM: IGNORE_NEAR_M,
+      sunAzimuthDeg: far.sunAzimuthDeg,
+      horizonAltDeg: far.horizonAltDeg,
+      distanceM: far.distanceM,
+      obstructionElevationM: far.obstructionElevationM,
+      converged: far.converged,
+    };
+  } catch (err) {
+    farOnly = { minDistanceM: IGNORE_NEAR_M, error: err.message || String(err) };
+  }
+  return { ...main, farOnly };
 }
 
 /** Profile sample at an exact distance (multiples of the step), or null. */
@@ -239,11 +241,13 @@ export function logHorizonProfile(info, label = "") {
     elevation_m: Math.round(s.elevationM * 10) / 10,
     rise_vs_observer_m: Math.round((s.elevationM - z0) * 10) / 10,
     angle_deg: Math.round(s.angleDeg * 100) / 100,
-    ignored: s.distanceM < (info.minDistanceM || 0),
   });
   console.groupCollapsed(`SunTrace horizon profile (SIMULATED) ${label}`.trim());
   console.log("Azimuth (deg, true north):", info.azimuthDeg.toFixed(2), "| observer ground (m):", z0.toFixed(1), "| eye height (m):", info.eyeHeightM);
-  console.log("Horizon:", info.horizonAltDeg.toFixed(2), "deg at", info.distanceM, "m (ground", info.obstructionElevationM.toFixed(0), "m) | ignore-near (m):", info.minDistanceM || 0);
+  console.log("Horizon (all distances):", info.horizonAltDeg.toFixed(2), "deg at", info.distanceM, "m (ground", info.obstructionElevationM.toFixed(0), "m)");
+  if (info.farOnly && !info.farOnly.error) {
+    console.log(`Far horizon only (ignore first ${info.farOnly.minDistanceM} m):`, info.farOnly.horizonAltDeg.toFixed(2), "deg at", info.farOnly.distanceM, "m → azimuth", info.farOnly.sunAzimuthDeg.toFixed(2));
+  }
   console.log("Samples:", `${info.validSamples}/${info.totalSamples}`, "| step (m):", info.stepM);
   console.log("Elevation service info (what the SDK exposes):", info.serviceInfo);
   console.table([100, 200, 300].map((d) => sampleAt(info, d)).filter(Boolean).map(row));

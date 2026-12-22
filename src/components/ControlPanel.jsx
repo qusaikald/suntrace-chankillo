@@ -102,6 +102,7 @@ function EvidenceBlock({ evidence }) {
 /**
  * Small inline SVG chart: apparent angle vs distance (first maxM metres).
  * Plain SVG on purpose: Calcite has no chart component and this is a dev-only diagnostic.
+ * The shaded band is the near zone that the "far horizon only" comparison ignores.
  */
 function ProfileChart({ info, maxM = 2000 }) {
   const pts = info.profile.filter((s) => s.distanceM <= maxM);
@@ -122,7 +123,6 @@ function ProfileChart({ info, maxM = 2000 }) {
   const x = (d) => L + (d / maxM) * (W - L - R);
   const y = (a) => T + (1 - (a - lo) / (hi - lo)) * (H - T - B);
   const path = pts.map((p, i) => `${i ? "L" : "M"}${x(p.distanceM).toFixed(1)} ${y(p.angleDeg).toFixed(1)}`).join(" ");
-  const ignoreM = info.minDistanceM || 0;
   const ticks = [0, 500, 1000, 1500, 2000].filter((t) => t <= maxM);
   return (
     <svg
@@ -132,9 +132,7 @@ function ProfileChart({ info, maxM = 2000 }) {
       aria-label="Apparent horizon angle versus distance along the sunrise azimuth, first 2 kilometres (SIMULATED)"
       style={{ display: "block", maxWidth: 320 }}
     >
-      {ignoreM > 0 && (
-        <rect x={x(0)} y={T} width={x(Math.min(ignoreM, maxM)) - x(0)} height={H - T - B} fill="currentColor" opacity="0.12" />
-      )}
+      <rect x={x(0)} y={T} width={x(Math.min(IGNORE_NEAR_M, maxM)) - x(0)} height={H - T - B} fill="currentColor" opacity="0.12" />
       <line x1={L} y1={y(0)} x2={W - R} y2={y(0)} stroke="currentColor" strokeDasharray="3 3" opacity="0.5" />
       <line x1={L} y1={T} x2={L} y2={H - B} stroke="currentColor" opacity="0.5" />
       <line x1={L} y1={H - B} x2={W - R} y2={H - B} stroke="currentColor" opacity="0.5" />
@@ -219,12 +217,29 @@ function HorizonProfileBlock({ hz }) {
   );
 }
 
+/** Secondary line: far-horizon-only solve next to the main (all-distance) result. SIMULATED. */
+function FarHorizonLine({ far, mainAzimuthDeg }) {
+  if (!far) return null;
+  if (far.error) {
+    return (
+      <div>
+        <em>Far horizon only (ignoring first {far.minDistanceM} m): unavailable ({far.error}).</em>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <strong>Far horizon only (ignoring first {far.minDistanceM} m, SIMULATED):</strong> {fmt(far.horizonAltDeg)}° at {fmt(far.distanceM / 1000, 1)} km (ground {fmt(far.obstructionElevationM, 0)} m) → azimuth {fmt(far.sunAzimuthDeg)}°, difference {fmt(far.sunAzimuthDeg - mainAzimuthDeg)}° from the main result
+      {!far.converged && <em> (did not fully converge)</em>}
+    </div>
+  );
+}
+
 function ControlPanel({ settings, onChange, analysis, status, evidence }) {
   const dateRef = useRef(null);
   const eventRef = useRef(null);
   const horizonModeRef = useRef(null);
   const horizonRef = useRef(null);
-  const ignoreNearRef = useRef(null);
   const refractionRef = useRef(null);
   const staticRef = useRef(null);
   const uncertaintyRef = useRef(null);
@@ -245,7 +260,6 @@ function ControlPanel({ settings, onChange, analysis, status, evidence }) {
     const v = Number(e.target.value);
     if (Number.isFinite(v) && v >= -2 && v <= 10) onChange({ horizonAltDeg: v });
   });
-  useCalciteEvent(ignoreNearRef, "calciteSwitchChange", (e) => onChange({ horizonIgnoreNearM: e.target.checked ? IGNORE_NEAR_M : 0 }));
   useCalciteEvent(uncertaintyRef, "calciteInputNumberChange", (e) => {
     const v = Number(e.target.value);
     if (Number.isFinite(v) && v >= 0 && v <= MAX_OBSERVER_UNCERTAINTY_M) onChange({ uncertaintyM: v });
@@ -260,12 +274,11 @@ function ControlPanel({ settings, onChange, analysis, status, evidence }) {
   const hz = ok ? analysis.horizon : null;
   const un = ok && analysis.applicable ? analysis.uncertainty : null;
   const hzOk = hz && !hz.error ? hz : null;
-  const ignoring = settings.horizonMode === "terrain" && settings.horizonIgnoreNearM > 0;
 
   // Dev-only: print the horizon profile to the console whenever a new terrain solve arrives.
   useEffect(() => {
     if (import.meta.env.DEV && hzOk) {
-      logHorizonProfile(hzOk, `${settings.date} ${settings.event}${hzOk.minDistanceM ? ` (ignore first ${hzOk.minDistanceM} m)` : ""}`);
+      logHorizonProfile(hzOk, `${settings.date} ${settings.event}`);
     }
   }, [hzOk, settings.date, settings.event]);
 
@@ -296,10 +309,6 @@ function ControlPanel({ settings, onChange, analysis, status, evidence }) {
             <calcite-segmented-control-item value="terrain" checked={settings.horizonMode === "terrain" ? true : undefined}>Terrain (elevation model)</calcite-segmented-control-item>
             <calcite-segmented-control-item value="manual" checked={settings.horizonMode === "manual" ? true : undefined}>Manual</calcite-segmented-control-item>
           </calcite-segmented-control>
-        </calcite-label>
-        <calcite-label layout="inline">
-          <calcite-switch ref={ignoreNearRef} checked={settings.horizonIgnoreNearM > 0 ? true : undefined} disabled={settings.horizonMode === "terrain" ? undefined : true}></calcite-switch>
-          Terrain: ignore the first {IGNORE_NEAR_M} m (SIMULATED test)
         </calcite-label>
         <calcite-label>
           Manual horizon altitude (°) — ASSUMPTION (0 = flat)
@@ -337,13 +346,9 @@ function ControlPanel({ settings, onChange, analysis, status, evidence }) {
             <div><strong>Declination:</strong> {fmt(analysis.event.declinationDeg, 3)}°</div>
             {hzOk && (
               <>
-                <div><strong>Terrain horizon{ignoring ? ` (ignoring first ${settings.horizonIgnoreNearM} m)` : ""}:</strong> {fmt(hzOk.horizonAltDeg)}° at {fmt(hzOk.distanceM / 1000, 1)} km (ground {fmt(hzOk.obstructionElevationM, 0)} m)</div>
+                <div><strong>Terrain horizon (all distances):</strong> {fmt(hzOk.horizonAltDeg)}° at {fmt(hzOk.distanceM / 1000, 1)} km (ground {fmt(hzOk.obstructionElevationM, 0)} m)</div>
                 <div><strong>Flat-horizon azimuth:</strong> {fmt(analysis.flatAzimuthDeg)}° → shift {fmt(analysis.event.azimuthDeg - analysis.flatAzimuthDeg)}°</div>
-                {hzOk.baseline && (
-                  <div>
-                    <strong>Near-ridge effect (SIMULATED):</strong> all-distance horizon {fmt(hzOk.baseline.horizonAltDeg)}° at {fmt(hzOk.baseline.distanceM / 1000, 1)} km gives azimuth {fmt(hzOk.baseline.sunAzimuthDeg)}°; ignoring the first {settings.horizonIgnoreNearM} m gives {fmt(analysis.event.azimuthDeg)}° → difference {fmt(analysis.event.azimuthDeg - hzOk.baseline.sunAzimuthDeg)}°
-                  </div>
-                )}
+                <FarHorizonLine far={hzOk.farOnly} mainAzimuthDeg={analysis.event.azimuthDeg} />
                 {!hzOk.converged && <div><em>Horizon solve did not fully converge (SIMULATED, treat as approximate).</em></div>}
               </>
             )}
@@ -385,7 +390,7 @@ function ControlPanel({ settings, onChange, analysis, status, evidence }) {
         )}
         <calcite-notice open kind="info" scale="s" style={{ marginTop: 12 }}>
           <div slot="message">
-            Modern sky model and modern elevation model, inferred observer (±tens of m) and inferred tower footprints. Not archaeological proof.
+            Main result uses the all-distance terrain horizon; the far-horizon line is a SIMULATED comparison. Modern sky model and modern elevation model, inferred observer (±tens of m) and inferred tower footprints. Not archaeological proof.
           </div>
         </calcite-notice>
       </calcite-block>
