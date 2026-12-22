@@ -3,7 +3,7 @@ import SunTraceScene from "./components/sunTraceScene";
 import ControlPanel from "./components/ControlPanel";
 import CalendarChallenge from "./components/CalendarChallenge";
 import { DEFAULT_OBSERVER_UNCERTAINTY_M } from "./lib/uncertainty.js";
-import { INITIAL_CHALLENGE, OUTSIDE, challengeReducer } from "./lib/calendarChallenge.js";
+import { INITIAL_CHALLENGE, OUTSIDE, challengeReducer } from "./lib/challengeLogic.js";
 import "./App.css";
 
 const DEFAULT_SETTINGS = {
