@@ -1,7 +1,9 @@
-import { useCallback, useState } from "react";
+import { useCallback, useReducer, useState } from "react";
 import SunTraceScene from "./components/sunTraceScene";
 import ControlPanel from "./components/ControlPanel";
+import CalendarChallenge from "./components/CalendarChallenge";
 import { DEFAULT_OBSERVER_UNCERTAINTY_M } from "./lib/uncertainty.js";
+import { INITIAL_CHALLENGE, OUTSIDE, challengeReducer } from "./lib/calendarChallenge.js";
 import "./App.css";
 
 const DEFAULT_SETTINGS = {
@@ -20,8 +22,15 @@ function App() {
   const [analysis, setAnalysis] = useState(null);
   const [status, setStatus] = useState("loading");
   const [evidence, setEvidence] = useState(null);
+  const [challenge, dispatch] = useReducer(challengeReducer, INITIAL_CHALLENGE);
 
   const updateSettings = useCallback((patch) => setSettings((s) => ({ ...s, ...patch })), []);
+  const handleTowerPick = useCallback((id) => dispatch({ type: "GUESS", id }), []);
+
+  // Calendar Challenge: clicks in the scene pick a tower only while a guess is open.
+  const pickEnabled = challenge.phase === "guess";
+  const showGuess = (challenge.phase === "guess" || challenge.phase === "reveal") && challenge.guess !== OUTSIDE;
+  const guessTowerId = showGuess ? challenge.guess : null;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
@@ -31,10 +40,26 @@ function App() {
       </header>
       <main style={{ display: "flex", flex: 1, minHeight: 0 }}>
         <aside style={{ width: 340, flexShrink: 0, overflowY: "auto" }}>
+          <CalendarChallenge
+            challenge={challenge}
+            dispatch={dispatch}
+            settings={settings}
+            onChange={updateSettings}
+            analysis={analysis}
+            status={status}
+          />
           <ControlPanel settings={settings} onChange={updateSettings} analysis={analysis} status={status} evidence={evidence} />
         </aside>
         <section className="scene-container" style={{ flex: 1, minWidth: 0, height: "100%" }}>
-          <SunTraceScene settings={settings} onAnalysis={setAnalysis} onStatus={setStatus} onEvidence={setEvidence} />
+          <SunTraceScene
+            settings={settings}
+            onAnalysis={setAnalysis}
+            onStatus={setStatus}
+            onEvidence={setEvidence}
+            pickEnabled={pickEnabled}
+            onTowerPick={handleTowerPick}
+            guessTowerId={guessTowerId}
+          />
         </section>
       </main>
     </div>
